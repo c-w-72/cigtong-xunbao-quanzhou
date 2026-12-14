@@ -58,6 +58,10 @@ class Settings:
     static_dir: Path
     upload_dir: Path
     upload_max_mb: int
+    checkin_radius_m: int
+    ai_api_url: str
+    ai_api_key: str
+    ai_model: str
 
     @property
     def is_production(self) -> bool:
@@ -94,6 +98,11 @@ class Settings:
             static_dir=SERVER_DIR / "static",
             upload_dir=_env_path("UPLOAD_DIR", "uploads"),
             upload_max_mb=_env_int("UPLOAD_MAX_MB", 5),
+            checkin_radius_m=_env_int("CHECKIN_RADIUS_M", 500),
+            # AI 三键只从服务端 .env 读取，绝不透给前端
+            ai_api_url=os.getenv("AI_API_URL", "").strip(),
+            ai_api_key=os.getenv("AI_API_KEY", "").strip(),
+            ai_model=os.getenv("AI_MODEL", "").strip(),
         )
         # 默认密钥只能用于本地；生产环境继续用会在启动阶段直接失败，而不是带着风险运行
         if settings.is_production and settings.jwt_secret.startswith(("dev-only", "change_me")):

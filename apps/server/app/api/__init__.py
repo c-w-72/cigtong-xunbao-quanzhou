@@ -6,10 +6,26 @@
 """
 
 from .admin_auth import admin_auth_bp
+from .admin_checkins import admin_checkins_bp
 from .admin_guides import admin_guides_bp
 from .admin_spots import admin_spots_bp
+from .admin_users import admin_users_bp
+from .checkins import checkins_bp
+from .favorites import favorites_bp
+from .me import me_bp
 from .public import public_bp
 from .spots import spots_bp
 
 # 列表顺序不影响路由匹配；新增蓝图时记得同时补 import
-BLUEPRINTS = [public_bp, admin_auth_bp, spots_bp, admin_spots_bp, admin_guides_bp]
+BLUEPRINTS = [
+    public_bp,
+    admin_auth_bp,
+    spots_bp,
+    admin_spots_bp,
+    admin_guides_bp,
+    me_bp,
+    favorites_bp,
+    checkins_bp,
+    admin_users_bp,
+    admin_checkins_bp,
+]

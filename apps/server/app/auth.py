@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 
@@ -18,7 +19,12 @@ from flask import g, request
 
 from .config import settings
 from .errors import BizError
-from .repositories import admins
+from .repositories import admins, users
+
+UUID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+    re.I,
+)
 
 
 def create_token(admin: dict) -> tuple[str, int]:
@@ -76,3 +82,36 @@ def current_admin() -> dict:
     if not admin:
         raise BizError(401, "未登录")
     return admin
+
+
+def device_required(*, write: bool = False):
+    """装饰器：校验 X-Device-Id，首次访问自动建 user，写操作前拦停用账号。
+
+    参数 write=True 用于改资料、收藏、打卡、AI 对话：停用用户返回 403；
+    读接口保持 write=False，停用用户仍可浏览。成功后把用户行放进 g.user。
+    """
+
+    def decorator(fn):
+        @wraps(fn)
+        def wrapper(*args, **kwargs):
+            device_id = (request.headers.get("X-Device-Id") or "").strip()
+            if not UUID_RE.match(device_id):
+                raise BizError(400, "缺少或非法的设备标识 X-Device-Id")
+            # 首次并发访问同一新设备时，仓储层用 INSERT IGNORE 再 SELECT，避免 1062 冲突
+            user = users.get_or_create_by_device(device_id.lower())
+            if write and user["status"] != 1:
+                raise BizError(403, "账号已被停用")
+            g.user = user
+            return fn(*args, **kwargs)
+
+        return wrapper
+
+    return decorator
+
+
+def current_user() -> dict:
+    """取当前请求已识别的设备用户；没经过 device_required 时抛 BizError(401)。"""
+    user = getattr(g, "user", None)
+    if not user:
+        raise BizError(401, "未识别设备身份")
+    return user

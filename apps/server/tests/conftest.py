@@ -167,7 +167,15 @@ def workspace(app):
 
     with app.app_context():
         for spot_id in created_ids:
-            execute("DELETE FROM guide_text WHERE spot_id = %s", (spot_id,))
+            # 子表先删：打卡/收藏/问答都可能引用景点，外键 RESTRICT 会挡住删除
+            for table in ("checkin", "favorite", "chat_log", "guide_text"):
+                execute(f"DELETE FROM {table} WHERE spot_id = %s", (spot_id,))
             execute("DELETE FROM scenic_spot WHERE id = %s", (spot_id,))
     for path in uploaded:
         path.unlink(missing_ok=True)
+
+
+@pytest.fixture()
+def spot_id(client, admin_headers, workspace):
+    """借管理端造一个上架景点，供收藏、打卡、导出等任务三用例复用。"""
+    return workspace["make_spot"](client, admin_headers)
