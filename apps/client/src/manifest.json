@@ -1,5 +1,5 @@
-{
-  "name": "海丝智游·泉州",
+﻿{
+  "name": "刺桐寻宝·泉州",
   "appid": "",
   "description": "学生初始项目：泉州海丝世遗导览 H5 脚手架",
   "versionName": "1.0.0",
@@ -8,7 +8,7 @@
   "vueVersion": "3",
   "locale": "zh-Hans",
   "h5": {
-    "title": "海丝智游·泉州",
+    "title": "刺桐寻宝 · 泉州",
     "router": {
       "mode": "hash",
       "base": "/"

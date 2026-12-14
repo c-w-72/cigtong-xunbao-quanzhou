@@ -1,249 +1,401 @@
 <!--
-  pages/index/index.vue：用户端启动页，也是工程里唯一的起点页面。
+  pages/index/index.vue：学生端首页（研学路线）。
 
-  职责：验证前端代理、后端 /api/health 与本地设备号（X-Device-Id）已就绪，并指出加页面、
-  加请求、加 TabBar 的三个入口。本页不含业务数据，任务二会由你替换成景点首页。
-  依赖：utils/request.js（复用 /api/health）、utils/device.js、styles/global.css；
-  页面已在 src/pages.json 的 pages[0] 注册。
-  扩展与跨端：新页面放到 src/pages/ 下，再到 pages.json 注册；布局只用 view / text 这类
-  内置组件，不要用 div / span，H5 和微信小程序才能共用同一份模板。
+  职责：拉取上架点位，按 config/routes.js 的三条主题线路分组展示；顶部显示当前设备昵称与
+  已盖章数；底部提供「去盖章 / 问 AI / 我的护照」入口。
+  依赖：api/index.js 的 fetchSpots/fetchMe/fetchMyCheckins，config/routes.js 的 groupSpotsByRoute。
+  状态约定：loading / error / 正常三态都要有可见反馈（答辩时会被问）。
 -->
-
 <template>
-  <!-- 品牌区：标识、标题和一句话说明当前状态 -->
-  <view class="starter">
-    <view class="starter__mark">海</view>
-    <text class="starter__eyebrow">STARTER</text>
-    <text class="starter__title">海丝智游·泉州</text>
-    <text class="starter__lead">用户端脚手架已经跑起来了。现在只有一个空白起点页，业务页面由你添加。</text>
-
-    <!-- 实时连通自检卡：演示 request.js 与 device.js 协同，帮助第一天立刻确认前后端连通 -->
-    <view class="status-card" :class="`is-${healthState}`">
-      <view class="status-card__head">
-        <text class="status-card__title">{{ healthTitle }}</text>
-        <text class="status-card__retry" @click="checkHealth">{{ healthState === 'loading' ? '检测中…' : '刷新' }}</text>
-      </view>
-      <text class="status-card__desc">{{ healthDetail }}</text>
-      <text class="status-card__device">当前设备标识（脱敏）：{{ maskedDevice }}</text>
-    </view>
-
-    <!-- 起步步骤：按“页面 → 请求 → 导航”的顺序给出下一步入口 -->
-    <view class="starter__steps">
-      <view class="step">
-        <text class="step__no">01</text>
-        <view>
-          <text class="step__title">加页面</text>
-          <text class="step__desc">在 pages/ 新建页面，再到 pages.json 注册路由。</text>
+  <view class="page">
+    <view class="hero">
+      <text class="hero__eyebrow">刺桐寻宝 · 泉州世遗研学</text>
+      <text class="hero__title">选一条路线，开始盖章</text>
+      <view class="hero__stats">
+        <view class="stat">
+          <text class="stat__num">{{ nickname }}</text>
+          <text class="stat__label">当前同学</text>
         </view>
-      </view>
-      <view class="step">
-        <text class="step__no">02</text>
-        <view>
-          <text class="step__title">加请求</text>
-          <text class="step__desc">在 src/api/ 新建模块，使用 src/utils/request.js（提供 get/post/put/del）。</text>
+        <view class="stat">
+          <text class="stat__num">{{ checkinCount }}</text>
+          <text class="stat__label">已盖章</text>
         </view>
-      </view>
-      <view class="step">
-        <text class="step__no">03</text>
-        <view>
-          <text class="step__title">加 TabBar</text>
-          <text class="step__desc">页面准备好后，再到 pages.json 配置 tabBar。</text>
+        <view class="stat">
+          <text class="stat__num">{{ spots.length }}</text>
+          <text class="stat__label">可研学点位</text>
         </view>
       </view>
     </view>
 
-    <!-- 文档与实验提示 -->
-    <text class="starter__hint">契约与写法见 docs/01-任务与接口速查.md 与 docs/02-开发实战指南.md；命令行可运行 labs/run.py 与 uv run pytest -q。</text>
+    <view v-if="state === 'loading'" class="tip">正在加载点位…</view>
+    <view v-else-if="state === 'error'" class="tip tip--error">
+      <text>{{ errorText }}</text>
+      <text class="tip__retry" @click="load">重试</text>
+    </view>
+    <view v-else-if="!spots.length" class="tip">还没有上架点位，请老师先在教师端添加。</view>
+
+    <view v-else class="routes">
+      <view v-for="route in routes" :key="route.id" class="route" :style="{ borderColor: route.accent }">
+        <view class="route__head">
+          <view class="route__titles">
+            <text class="route__title">{{ route.title }}</text>
+            <text class="route__subtitle">{{ route.subtitle }}</text>
+          </view>
+          <text class="route__count">{{ route.spots.length }} 站</text>
+        </view>
+
+        <view class="route__mission">
+          <text class="route__mission-label">小任务</text>
+          <text class="route__mission-text">{{ route.mission }}</text>
+        </view>
+
+        <view class="spots">
+          <view
+            v-for="spot in route.spots"
+            :key="spot.id"
+            class="spot"
+            @click="openSpot(spot)"
+          >
+            <image class="spot__cover" :src="spot.image" mode="aspectFill" />
+            <view class="spot__body">
+              <text class="spot__name">{{ spot.name }}</text>
+              <text class="spot__meta">{{ spot.district }} · {{ spot.category }}</text>
+              <text class="spot__summary">{{ spot.summary }}</text>
+            </view>
+            <text class="spot__arrow">›</text>
+          </view>
+        </view>
+
+        <text class="route__tips">提示：{{ route.tips }}</text>
+      </view>
+    </view>
+
+    <view class="quick">
+      <view class="quick__item" @click="goPassport">
+        <text class="quick__icon">🎫</text>
+        <text class="quick__text">我的护照</text>
+      </view>
+      <view class="quick__item" @click="goAi">
+        <text class="quick__icon">🤖</text>
+        <text class="quick__text">问 AI 小导游</text>
+      </view>
+    </view>
   </view>
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
-import { getDeviceId, maskDeviceId } from '../../utils/device'
-import { get } from '../../utils/request'
+import { computed, ref } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
+import { fetchMe, fetchMyCheckins, fetchSpots } from '../../api/index.js'
+import { groupSpotsByRoute } from '../../config/routes.js'
 
-const healthState = ref('loading')
-const healthDetail = ref('正在经由 Vite 代理探测 /api/health …')
-const maskedDevice = ref(maskDeviceId(getDeviceId()))
+const spots = ref([])
+const routes = computed(() => groupSpotsByRoute(spots.value))
+const state = ref('loading')
+const errorText = ref('')
+const nickname = ref('研学同学')
+const checkinCount = ref(0)
 
-const healthTitle = computed(() => {
-  if (healthState.value === 'loading') return '正在检测后端连接…'
-  if (healthState.value === 'ok') return '后端与数据库已连通（db: ok）'
-  if (healthState.value === 'degraded') return '后端活着，但数据库未连通'
-  return '后端未连接（请先启动 5000）'
-})
-
-async function checkHealth() {
-  healthState.value = 'loading'
-  healthDetail.value = '正在经由 Vite 代理探测 /api/health …'
+async function load() {
+  state.value = 'loading'
+  errorText.value = ''
   try {
-    const data = await get('/health', null, { showError: false })
-    if (data && data.db === 'ok') {
-      healthState.value = 'ok'
-      healthDetail.value = `服务版本 ${data.version || 'starter'}；可以直接开始导入 CSV 与开发首页列表。`
-    } else {
-      healthState.value = 'degraded'
-      healthDetail.value = '请检查 MySQL 是否启动，以及 apps/server/.env 的 DB_* 配置。'
-    }
-  } catch (err) {
-    healthState.value = 'error'
-    const suffix = err?.message ? `（返回：${err.message}）` : ''
-    healthDetail.value = `请在项目根目录运行 uv run python apps/server/run.py，确认 5000 端口已启动${suffix}。`
+    const data = await fetchSpots({ page_size: 50 })
+    spots.value = data.list
+    state.value = 'ok'
+  } catch (error) {
+    state.value = 'error'
+    errorText.value = error?.message || '加载失败，请检查网络'
   }
 }
 
-onMounted(checkHealth)
+async function loadProfile() {
+  try {
+    const [me, mine] = await Promise.all([fetchMe(), fetchMyCheckins({ page_size: 1 })])
+    nickname.value = me.nickname || '研学同学'
+    checkinCount.value = mine.total || 0
+  } catch {
+    // 资料失败不影响首页主体，静默处理
+  }
+}
+
+function openSpot(spot) {
+  uni.navigateTo({ url: `/pages/spots/detail?id=${spot.id}` })
+}
+
+function goPassport() {
+  uni.navigateTo({ url: '/pages/passport/passport' })
+}
+
+function goAi() {
+  uni.navigateTo({ url: '/pages/ai/chat' })
+}
+
+onShow(async () => {
+  await load()
+  await loadProfile()
+})
 </script>
 
 <style scoped>
-/* 起步页样式：类名采用“块__元素”的写法，新增页面可以沿用同一套命名习惯。 */
-.starter {
+.page {
   min-height: 100vh;
-  padding: 64px 24px 48px;
+  padding: 48px 20px 96px;
+  box-sizing: border-box;
+  overflow-x: hidden;
   background:
-    radial-gradient(circle at 50% 0%, rgba(42, 157, 143, 0.18), transparent 55%),
+    radial-gradient(circle at 50% 0%, rgba(42, 157, 143, 0.16), transparent 55%),
     #f7f3ea;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
 }
 
-.starter__mark {
-  width: 64px;
-  height: 64px;
-  border-radius: 18px;
-  background: #0b3c5d;
-  color: #f7f3ea;
-  font-family: "Songti SC", serif;
-  font-size: 30px;
-  line-height: 64px;
-  text-align: center;
-}
-
-.starter__eyebrow {
-  margin-top: 24px;
+.hero__eyebrow {
   color: #2a9d8f;
   font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.16em;
 }
 
-.starter__title {
+.hero__title {
+  display: block;
   margin-top: 10px;
   color: #0b3c5d;
-  font-family: "Songti SC", "STSong", serif;
-  font-size: 34px;
+  font-size: 30px;
   font-weight: 700;
+  font-family: "Songti SC", serif;
 }
 
-.starter__lead {
-  margin-top: 14px;
-  color: #6b7280;
-  font-size: 15px;
-  line-height: 1.8;
+.hero__stats {
+  display: flex;
+  gap: 10px;
+  margin-top: 20px;
 }
 
-.status-card {
-  width: 100%;
-  box-sizing: border-box;
-  margin-top: 24px;
-  padding: 16px;
+.stat {
+  flex: 1;
+  min-width: 0;
+  padding: 14px 12px;
   background: #ffffff;
   border: 1px solid #e5e0d5;
   border-radius: 14px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
 }
 
-.status-card.is-ok {
-  border-color: #b7e4c7;
-  background: #f2fbf5;
+.stat__num {
+  color: #0b3c5d;
+  font-size: 18px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.status-card.is-degraded {
-  border-color: #f4d38c;
-  background: #fffaf0;
+.stat__label {
+  color: #6b7280;
+  font-size: 12px;
 }
 
-.status-card.is-error {
+.tip {
+  margin-top: 24px;
+  padding: 18px;
+  background: #ffffff;
+  border: 1px solid #e5e0d5;
+  border-radius: 14px;
+  color: #4b5563;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.tip--error {
   border-color: #f3b5ad;
   background: #fff5f4;
-}
-
-.status-card__head {
   display: flex;
   justify-content: space-between;
   align-items: center;
 }
 
-.status-card__title {
-  color: #0b3c5d;
-  font-size: 15px;
+.tip__retry {
+  color: #e76f51;
   font-weight: 700;
 }
 
-.status-card__retry {
-  color: #2a9d8f;
-  font-size: 13px;
-  cursor: pointer;
+.routes {
+  margin-top: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
 }
 
-.status-card__desc,
-.status-card__device {
+.route {
+  padding: 18px;
+  background: #ffffff;
+  border: 1px solid #e5e0d5;
+  border-left-width: 5px;
+  border-radius: 16px;
+  box-shadow: 0 8px 26px rgba(11, 60, 93, 0.06);
+}
+
+.route__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.route__titles {
+  flex: 1;
+  min-width: 0;
+}
+
+.route__title {
+  display: block;
+  color: #0b3c5d;
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.route__subtitle {
+  display: block;
+  margin-top: 6px;
+  color: #6b7280;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.route__count {
+  color: #2a9d8f;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.route__mission {
+  margin-top: 14px;
+  padding: 10px 12px;
+  background: #f7f3ea;
+  border-radius: 10px;
+  display: flex;
+  gap: 8px;
+}
+
+.route__mission-label {
+  color: #e76f51;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.route__mission-text {
   color: #4b5563;
   font-size: 13px;
   line-height: 1.6;
 }
 
-.status-card__device {
-  color: #6b7280;
-  font-family: monospace;
-}
-
-.starter__steps {
-  width: 100%;
-  margin-top: 24px;
+.spots {
+  margin-top: 12px;
   display: flex;
   flex-direction: column;
+  gap: 10px;
+}
+
+.spot {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px;
+  border-radius: 12px;
+  background: #faf8f3;
+}
+
+.spot__cover {
+  width: 64px;
+  height: 64px;
+  border-radius: 10px;
+  background: #e5e0d5;
+  flex-shrink: 0;
+}
+
+.spot__body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.spot__name {
+  color: #0b3c5d;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.spot__meta {
+  color: #2a9d8f;
+  font-size: 12px;
+}
+
+.spot__summary {
+  color: #6b7280;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.spot__arrow {
+  color: #b8b2a6;
+  font-size: 22px;
+}
+
+.route__tips {
+  display: block;
+  margin-top: 12px;
+  color: #9ca3af;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.quick {
+  position: fixed;
+  left: 20px;
+  right: 20px;
+  bottom: 20px;
+  display: flex;
   gap: 12px;
 }
 
-.step {
-  display: flex;
-  gap: 14px;
-  padding: 18px;
-  background: #ffffff;
-  border: 1px solid #e5e0d5;
+.quick__item {
+  flex: 1;
+  padding: 14px;
+  background: #0b3c5d;
   border-radius: 14px;
-  box-shadow: 0 6px 24px rgba(11, 60, 93, 0.06);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-shadow: 0 10px 24px rgba(11, 60, 93, 0.22);
 }
 
-.step__no {
-  color: #e76f51;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.step__title {
-  display: block;
-  color: #0b3c5d;
+.quick__icon {
   font-size: 16px;
+}
+
+.quick__text {
+  color: #f7f3ea;
+  font-size: 14px;
   font-weight: 700;
 }
 
-.step__desc {
-  display: block;
-  margin-top: 6px;
-  color: #6b7280;
-  font-size: 13px;
-  line-height: 1.7;
-}
-
-.starter__hint {
-  margin-top: 24px;
-  color: #6b7280;
-  font-size: 12px;
-  line-height: 1.7;
+/* 桌面浏览器里页面被收成 430px 居中，底部悬浮条也要跟着对齐，否则会铺到灰底上 */
+@media screen and (min-width: 520px) {
+  .quick {
+    left: 50%;
+    right: auto;
+    width: 390px;
+    margin-left: -195px;
+  }
 }
 </style>

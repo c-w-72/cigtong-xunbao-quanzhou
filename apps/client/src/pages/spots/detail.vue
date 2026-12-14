@@ -1,0 +1,335 @@
+<!--
+  pages/spots/detail.vue：点位详情。
+
+  职责：展示点位封面、简介、讲解词、所属路线；收藏/取消收藏；跳去盖章；跳去问 AI。
+  依赖：api/index.js 的 fetchSpotDetail/addFavorite/removeFavorite；config/routes.js 的 findRouteBySpot。
+  路由参数：id（点位 id）。
+-->
+<template>
+  <view class="page">
+    <view v-if="state === 'loading'" class="tip">加载中…</view>
+    <view v-else-if="state === 'error'" class="tip tip--error">
+      <text>{{ errorText }}</text>
+      <text class="tip__retry" @click="load">重试</text>
+    </view>
+
+    <template v-else>
+      <image class="cover" :src="spot.image" mode="aspectFill" />
+      <view class="head">
+        <text class="title">{{ spot.name }}</text>
+        <text class="meta">{{ spot.district }} · {{ spot.category }}</text>
+        <text class="summary">{{ spot.summary }}</text>
+      </view>
+
+      <view v-if="route" class="route-pill" :style="{ borderColor: route.accent }">
+        <text class="route-pill__label">所属路线</text>
+        <text class="route-pill__name">{{ route.title }}</text>
+        <text class="route-pill__mission">{{ route.mission }}</text>
+      </view>
+
+      <view class="info">
+        <view class="info__row"><text class="info__k">开放时间</text><text class="info__v">{{ spot.open_time }}</text></view>
+        <view class="info__row"><text class="info__k">门票</text><text class="info__v">{{ spot.ticket }}</text></view>
+        <view class="info__row"><text class="info__k">地址</text><text class="info__v">{{ spot.address }}</text></view>
+      </view>
+
+      <view class="section">
+        <text class="section__title">讲解词 · {{ guides.length }} 条</text>
+        <view v-for="guide in guides" :key="guide.id" class="guide">
+          <text class="guide__title">{{ guide.title }}</text>
+          <text class="guide__content">{{ guide.content }}</text>
+          <text class="guide__source">来源：{{ guide.source || '公开资料' }}</text>
+        </view>
+        <text v-if="!guides.length" class="empty">这个点位还没有讲解词。</text>
+      </view>
+
+      <view class="desc">
+        <text class="section__title">详细介绍</text>
+        <text class="desc__text">{{ spot.description }}</text>
+      </view>
+
+      <view class="actions">
+        <button class="btn btn--ghost" @click="toggleFavorite">
+          {{ favorite ? '已收藏' : '收藏' }}
+        </button>
+        <button class="btn btn--ghost" @click="goAi">问 AI</button>
+        <button class="btn btn--primary" @click="goCheckin">到这里盖章</button>
+      </view>
+    </template>
+  </view>
+</template>
+
+<script setup>
+import { ref } from 'vue'
+import { onLoad } from '@dcloudio/uni-app'
+import { addFavorite, fetchSpotDetail, removeFavorite } from '../../api/index.js'
+import { findRouteBySpot } from '../../config/routes.js'
+
+const spotId = ref(0)
+const spot = ref({})
+const guides = ref([])
+const favorite = ref(false)
+const route = ref(null)
+const state = ref('loading')
+const errorText = ref('')
+
+async function load() {
+  state.value = 'loading'
+  try {
+    const data = await fetchSpotDetail(spotId.value)
+    spot.value = data
+    guides.value = data.guides || []
+    favorite.value = Boolean(data.is_favorite)
+    route.value = findRouteBySpot(data.id) || null
+    state.value = 'ok'
+    uni.setNavigationBarTitle({ title: data.name })
+  } catch (error) {
+    state.value = 'error'
+    errorText.value = error?.message || '加载失败'
+  }
+}
+
+async function toggleFavorite() {
+  try {
+    if (favorite.value) {
+      await removeFavorite(spotId.value)
+      favorite.value = false
+      uni.showToast({ title: '已取消收藏', icon: 'none' })
+    } else {
+      await addFavorite(spotId.value)
+      favorite.value = true
+      uni.showToast({ title: '已收藏到护照', icon: 'none' })
+    }
+  } catch {
+    // 错误提示已由 request.js 统一 toast
+  }
+}
+
+function goCheckin() {
+  uni.navigateTo({ url: `/pages/checkin/checkin?id=${spotId.value}` })
+}
+
+function goAi() {
+  uni.navigateTo({ url: `/pages/ai/chat?spot_id=${spotId.value}` })
+}
+
+onLoad((query) => {
+  spotId.value = Number(query?.id || 0)
+  load()
+})
+</script>
+
+<style scoped>
+.page {
+  min-height: 100vh;
+  padding-bottom: 110px;
+  background: #f7f3ea;
+}
+
+.tip {
+  margin: 40px 20px;
+  padding: 18px;
+  background: #fff;
+  border-radius: 14px;
+  color: #4b5563;
+  font-size: 14px;
+}
+
+.tip--error {
+  border: 1px solid #f3b5ad;
+  background: #fff5f4;
+  display: flex;
+  justify-content: space-between;
+}
+
+.tip__retry {
+  color: #e76f51;
+  font-weight: 700;
+}
+
+.cover {
+  width: 100%;
+  height: 220px;
+  background: #e5e0d5;
+}
+
+.head {
+  padding: 18px 20px 6px;
+}
+
+.title {
+  display: block;
+  color: #0b3c5d;
+  font-size: 26px;
+  font-weight: 700;
+  font-family: "Songti SC", serif;
+}
+
+.meta {
+  display: block;
+  margin-top: 6px;
+  color: #2a9d8f;
+  font-size: 13px;
+}
+
+.summary {
+  display: block;
+  margin-top: 12px;
+  color: #4b5563;
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+.route-pill {
+  margin: 14px 20px 0;
+  padding: 12px 14px;
+  background: #fff;
+  border: 1px solid #e5e0d5;
+  border-left-width: 4px;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.route-pill__label {
+  color: #9ca3af;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+}
+
+.route-pill__name {
+  color: #0b3c5d;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.route-pill__mission {
+  color: #6b7280;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.info {
+  margin: 16px 20px 0;
+  padding: 6px 14px;
+  background: #fff;
+  border-radius: 12px;
+}
+
+.info__row {
+  display: flex;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid #f1ece1;
+}
+
+.info__row:last-child {
+  border-bottom: none;
+}
+
+.info__k {
+  width: 72px;
+  color: #9ca3af;
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.info__v {
+  color: #374151;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.section {
+  margin: 18px 20px 0;
+}
+
+.section__title {
+  display: block;
+  color: #0b3c5d;
+  font-size: 16px;
+  font-weight: 700;
+  margin-bottom: 10px;
+}
+
+.guide {
+  padding: 14px;
+  background: #fff;
+  border-radius: 12px;
+  margin-bottom: 10px;
+}
+
+.guide__title {
+  display: block;
+  color: #0b3c5d;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.guide__content {
+  display: block;
+  margin-top: 8px;
+  color: #4b5563;
+  font-size: 14px;
+  line-height: 1.85;
+}
+
+.guide__source {
+  display: block;
+  margin-top: 8px;
+  color: #9ca3af;
+  font-size: 11px;
+}
+
+.empty {
+  color: #9ca3af;
+  font-size: 13px;
+}
+
+.desc {
+  margin: 18px 20px 0;
+}
+
+.desc__text {
+  display: block;
+  padding: 14px;
+  background: #fff;
+  border-radius: 12px;
+  color: #4b5563;
+  font-size: 14px;
+  line-height: 1.85;
+}
+
+.actions {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  gap: 10px;
+}
+
+.btn {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  height: 46px;
+  line-height: 46px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 700;
+  border: none;
+}
+
+.btn--primary {
+  background: #0b3c5d;
+  color: #f7f3ea;
+}
+
+.btn--ghost {
+  background: #ffffff;
+  color: #0b3c5d;
+  border: 1px solid #d8d2c4;
+}
+</style>

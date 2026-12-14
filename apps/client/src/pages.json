@@ -4,13 +4,37 @@
       "path": "pages/index/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarTitleText": "海丝智游·泉州"
+        "navigationBarTitleText": "刺桐寻宝 · 泉州"
+      }
+    },
+    {
+      "path": "pages/spots/detail",
+      "style": {
+        "navigationBarTitleText": "点位详情"
+      }
+    },
+    {
+      "path": "pages/checkin/checkin",
+      "style": {
+        "navigationBarTitleText": "盖章打卡"
+      }
+    },
+    {
+      "path": "pages/ai/chat",
+      "style": {
+        "navigationBarTitleText": "AI 小导游"
+      }
+    },
+    {
+      "path": "pages/passport/passport",
+      "style": {
+        "navigationBarTitleText": "研学护照"
       }
     }
   ],
   "globalStyle": {
     "navigationBarTextStyle": "white",
-    "navigationBarTitleText": "海丝智游·泉州",
+    "navigationBarTitleText": "刺桐寻宝 · 泉州",
     "navigationBarBackgroundColor": "#0B3C5D",
     "backgroundColor": "#F7F3EA",
     "backgroundTextStyle": "dark"
