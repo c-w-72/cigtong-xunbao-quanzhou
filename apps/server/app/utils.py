@@ -55,3 +55,42 @@ def require_fields(data: dict, fields: list[str]) -> None:
             errors.append({"field": field, "message": "不能为空"})
     if errors:
         raise BizError(400, "参数错误", errors=errors)
+
+
+def int_arg(name: str, default: int, *, minimum: int | None = None, maximum: int | None = None) -> int:
+    """读取查询串里的整数参数；缺省返回 default，不是整数或越界抛 BizError(400)。
+
+    参数名会原样写进 errors.field，前端可以直接定位到出错的筛选项。
+    空串按缺省处理：前端清空输入框时通常传 `?page=`。
+    """
+    raw = request.args.get(name)
+    if raw is None or str(raw).strip() == "":
+        return default
+    try:
+        value = int(str(raw).strip())
+    except (TypeError, ValueError) as exc:
+        raise BizError(400, "参数错误", errors=[{"field": name, "message": "必须是整数"}]) from exc
+    if minimum is not None and value < minimum:
+        raise BizError(400, "参数错误", errors=[{"field": name, "message": f"不能小于 {minimum}"}])
+    if maximum is not None and value > maximum:
+        raise BizError(400, "参数错误", errors=[{"field": name, "message": f"不能大于 {maximum}"}])
+    return value
+
+
+def page_args(default_size: int = 10) -> tuple[int, int]:
+    """分页参数固定口径：page >= 1，1 <= page_size <= 100，越界一律 400。"""
+    return (
+        int_arg("page", 1, minimum=1),
+        int_arg("page_size", default_size, minimum=1, maximum=100),
+    )
+
+
+def path_id(value: str) -> int:
+    """把路径里的 {id} 转成正整数；`/spots/abc` 这类脏路径给 400 而不是 404。"""
+    try:
+        number = int(str(value).strip())
+    except (TypeError, ValueError) as exc:
+        raise BizError(400, "参数错误", errors=[{"field": "id", "message": "必须是整数"}]) from exc
+    if number <= 0:
+        raise BizError(400, "参数错误", errors=[{"field": "id", "message": "必须是正整数"}])
+    return number
