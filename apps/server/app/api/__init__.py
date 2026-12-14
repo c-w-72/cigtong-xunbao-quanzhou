@@ -5,11 +5,13 @@
 依赖方向：app/__init__.py → 本文件 → 各蓝图模块。
 """
 
+from .admin_ai_logs import admin_ai_logs_bp
 from .admin_auth import admin_auth_bp
 from .admin_checkins import admin_checkins_bp
 from .admin_guides import admin_guides_bp
 from .admin_spots import admin_spots_bp
 from .admin_users import admin_users_bp
+from .ai import ai_bp
 from .checkins import checkins_bp
 from .favorites import favorites_bp
 from .me import me_bp
@@ -28,4 +30,6 @@ BLUEPRINTS = [
     checkins_bp,
     admin_users_bp,
     admin_checkins_bp,
+    ai_bp,
+    admin_ai_logs_bp,
 ]
