@@ -8,13 +8,30 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from app import create_app
+from app.config import settings
 from app.db import execute, fetch_one, insert
 
 TEST_PREFIX = "__TEST__"
+
+# 管理端新增景点的最小合法请求体；用例用 {**payload, "name": ...} 覆盖个别字段
+DEFAULT_SPOT_PAYLOAD = {
+    "name": "",
+    "category": "测试分类",
+    "district": "测试区县",
+    "lng": 118.6,
+    "lat": 24.9,
+    "summary": "管理端用例专用",
+    "description": "管理端用例专用详情",
+    "address": "泉州市测试路",
+    "status": 1,
+    "is_recommend": 0,
+    "sort_order": 100,
+}
 
 
 @pytest.fixture(scope="session")
@@ -106,3 +123,51 @@ def cleanup_prefix_rows() -> None:
         (f"{TEST_PREFIX}%",),
     )
     execute("DELETE FROM scenic_spot WHERE name LIKE %s", (f"{TEST_PREFIX}%",))
+
+
+@pytest.fixture()
+def admin_headers(client):
+    """用默认管理员登录拿 token；账号不可用时跳过，避免误报成接口失败。"""
+    response = client.post(
+        "/api/admin/login", json={"username": "admin", "password": "Admin@123456"}
+    )
+    if response.status_code != 200:
+        pytest.skip("默认管理员不可用，跳过管理端接口用例")
+    return {"Authorization": f"Bearer {response.get_json()['data']['token']}"}
+
+
+@pytest.fixture()
+def spot_payload():
+    """返回一份新的景点请求体副本，避免用例之间互相污染。"""
+    return dict(DEFAULT_SPOT_PAYLOAD)
+
+
+@pytest.fixture()
+def workspace(app):
+    """管理端用例的数据工厂：建景点、登记上传文件，结束时统一清理。"""
+    created_ids: list[int] = []
+    uploaded: list[Path] = []
+
+    def make_spot(client, headers, **overrides) -> int:
+        payload = {
+            **DEFAULT_SPOT_PAYLOAD,
+            "name": f"{TEST_PREFIX}管理端{uuid4().hex[:8]}",
+            **overrides,
+        }
+        response = client.post("/api/admin/spots", json=payload, headers=headers)
+        assert response.status_code == 200, response.get_json()
+        spot_id = response.get_json()["data"]["id"]
+        created_ids.append(spot_id)
+        return spot_id
+
+    def track_upload(url: str) -> None:
+        uploaded.append(settings.upload_dir / url.removeprefix("/uploads/"))
+
+    yield {"make_spot": make_spot, "track_upload": track_upload}
+
+    with app.app_context():
+        for spot_id in created_ids:
+            execute("DELETE FROM guide_text WHERE spot_id = %s", (spot_id,))
+            execute("DELETE FROM scenic_spot WHERE id = %s", (spot_id,))
+    for path in uploaded:
+        path.unlink(missing_ok=True)

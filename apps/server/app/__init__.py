@@ -29,6 +29,9 @@ def create_app() -> Flask:
     """
     app = Flask(__name__, static_folder=str(settings.static_dir), static_url_path="/static")
     app.config.update(APP_ENV=settings.app_env, PROPAGATE_EXCEPTIONS=False)
+    # 请求体上限略高于文件上限：多出来的几十 KB 留给 multipart 边界与其它字段，
+    # 真正“文件是否超限”由 upload.save_image 按 UPLOAD_MAX_MB 精确判断
+    app.config["MAX_CONTENT_LENGTH"] = settings.upload_max_mb * 1024 * 1024 + 64 * 1024
     # 中文直接输出，避免前端收到 \uXXXX；字段顺序按插入顺序，便于对照文档读响应
     app.json.ensure_ascii = False
     app.json.sort_keys = False

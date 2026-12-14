@@ -6,8 +6,10 @@
 """
 
 from .admin_auth import admin_auth_bp
+from .admin_guides import admin_guides_bp
+from .admin_spots import admin_spots_bp
 from .public import public_bp
 from .spots import spots_bp
 
 # 列表顺序不影响路由匹配；新增蓝图时记得同时补 import
-BLUEPRINTS = [public_bp, admin_auth_bp, spots_bp]
+BLUEPRINTS = [public_bp, admin_auth_bp, spots_bp, admin_spots_bp, admin_guides_bp]
