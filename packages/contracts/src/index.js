@@ -3,17 +3,47 @@
  *
  * 这里的值都是后端 /api 前缀之后的相对路径：管理端 request.js 以 /api 为 baseURL，
  * 用户端 request.js 也按同样约定拼接。新增接口时在这里加常量，两端引用同一个名字；
- * 不要修改已有常量的含义。
+ * 不要修改已有常量的含义。带 {id} 的路径用函数生成，避免手拼字符串。
  */
 export const API = {
-  // GET /api/health：健康检查。管理端起点页（WelcomeView）与用户端起点页均用它探测后端与数据库状态。
+  // 脚手架自带（勿删）
   health: '/health',
-  // POST /api/admin/login：管理员登录并获取 JWT。使用端：管理端 src/api/index.js 的登录请求。
   adminLogin: '/admin/login',
-  // GET /api/admin/me：取当前登录管理员。使用端：管理端 src/api/index.js，用于校验登录态与读取账号信息。
   adminMe: '/admin/me',
-  // POST /api/admin/logout：退出登录。使用端：管理端 src/api/index.js 的退出请求。
   adminLogout: '/admin/logout',
-  // PUT /api/admin/me/password：修改当前管理员密码。使用端：管理端 src/api/index.js 的改密请求。
-  adminPassword: '/admin/me/password'
+  adminPassword: '/admin/me/password',
+
+  // 任务二：点位与讲解词
+  spots: '/spots',
+  spotDetail: (id) => `/spots/${id}`,
+  spotGuides: (id) => `/spots/${id}/guides`,
+  adminSpots: '/admin/spots',
+  adminSpotDetail: (id) => `/admin/spots/${id}`,
+  adminSpotStatus: (id) => `/admin/spots/${id}/status`,
+  adminSpotSort: (id) => `/admin/spots/${id}/sort`,
+  adminUpload: '/admin/upload',
+  adminGuides: '/admin/guides',
+  adminGuideDetail: (id) => `/admin/guides/${id}`,
+
+  // 任务三：设备、收藏、盖章与导出
+  me: '/me',
+  favorites: '/favorites',
+  favoriteDetail: (spotId) => `/favorites/${spotId}`,
+  favoriteStatus: '/favorites/status',
+  checkins: '/checkins',
+  checkinsMine: '/checkins/mine',
+  adminUsers: '/admin/users',
+  adminUserStatus: (id) => `/admin/users/${id}/status`,
+  adminCheckins: '/admin/checkins',
+  adminCheckinsExport: '/admin/checkins/export',
+
+  // 任务四：AI 小导游与问答记录
+  aiWelcome: '/ai/welcome',
+  aiChat: '/ai/chat',
+  adminAiLogs: '/admin/ai-logs',
+  adminAiLogDetail: (id) => `/admin/ai-logs/${id}`,
+  adminAiLogBad: (id) => `/admin/ai-logs/${id}/bad`,
+
+  // 选做：教师看板
+  adminDashboard: '/admin/dashboard/summary'
 }
