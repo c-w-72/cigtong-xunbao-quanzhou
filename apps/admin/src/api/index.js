@@ -55,3 +55,114 @@ export function logout() {
 export function changePassword(data) {
   return request.put(API.adminPassword, data)
 }
+
+// ---------------------------------------------------------------------------
+// 任务二：点位与讲解词
+// ---------------------------------------------------------------------------
+
+/** 点位分页列表（含下架）。@param {{page:number,page_size:number,keyword?:string,district?:string,category?:string,status?:0|1}} params */
+export function fetchSpots(params) {
+  return request.get(API.adminSpots, { params })
+}
+
+/** 新增点位。@param {object} data 必填 name/category/district/lng/lat/summary */
+export function createSpot(data) {
+  return request.post(API.adminSpots, data)
+}
+
+/** 整行更新点位。@param {number} id @param {object} data */
+export function updateSpot(id, data) {
+  return request.put(API.adminSpotDetail(id), data)
+}
+
+/** 删除点位；有关联子表时后端返回 409，error.data 里带各类计数。 */
+export function deleteSpot(id) {
+  return request.delete(API.adminSpotDetail(id))
+}
+
+/** 上下架。@param {number} id @param {0|1} status */
+export function patchSpotStatus(id, status) {
+  return request.patch(API.adminSpotStatus(id), { status })
+}
+
+/** 改排序值。@param {number} id @param {number} sortOrder */
+export function patchSpotSort(id, sortOrder) {
+  return request.patch(API.adminSpotSort(id), { sort_order: sortOrder })
+}
+
+/**
+ * 上传图片，返回 { url, filename, size }。
+ * suppressError: 413/415 的文案由页面自己提示，避免和全局提示重复。
+ * @param {File} file 浏览器 File 对象
+ */
+export function uploadImage(file) {
+  const form = new FormData()
+  form.append('file', file)
+  return request.post(API.adminUpload, form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    suppressError: true
+  })
+}
+
+/** 讲解词分页列表（带 spot_name）。@param {{page:number,page_size:number,spot_id?:number,keyword?:string}} params */
+export function fetchGuides(params) {
+  return request.get(API.adminGuides, { params })
+}
+
+/** 新增讲解词。@param {object} data 必填 spot_id/title/content */
+export function createGuide(data) {
+  return request.post(API.adminGuides, data)
+}
+
+/** 更新讲解词。@param {number} id @param {object} data */
+export function updateGuide(id, data) {
+  return request.put(API.adminGuideDetail(id), data)
+}
+
+/** 删除讲解词。@param {number} id */
+export function deleteGuide(id) {
+  return request.delete(API.adminGuideDetail(id))
+}
+
+// ---------------------------------------------------------------------------
+// 任务三：学生（设备用户）、盖章记录与导出
+// ---------------------------------------------------------------------------
+
+/** 学生分页列表。@param {{page:number,page_size:number,keyword?:string,status?:0|1}} params */
+export function fetchUsers(params) {
+  return request.get(API.adminUsers, { params })
+}
+
+/** 启用/停用学生账号。@param {number} id @param {0|1} status */
+export function patchUserStatus(id, status) {
+  return request.patch(API.adminUserStatus(id), { status })
+}
+
+/** 盖章记录分页。@param {{page:number,page_size:number,spot_id?:number,keyword?:string,start?:string,end?:string}} params */
+export function fetchCheckins(params) {
+  return request.get(API.adminCheckins, { params })
+}
+
+/** 导出盖章记录 CSV（responseType=blob，页面用 downloadResponse 落盘）。 */
+export function exportCheckins(params) {
+  return request.get(API.adminCheckinsExport, { params, responseType: 'blob' })
+}
+
+// ---------------------------------------------------------------------------
+// 任务四：AI 问答记录
+// ---------------------------------------------------------------------------
+
+/** AI 问答记录分页。@param {{page:number,page_size:number,spot_id?:number,is_bad?:0|1,keyword?:string}} params */
+export function fetchAiLogs(params) {
+  return request.get(API.adminAiLogs, { params })
+}
+
+/** AI 问答记录详情（含完整答案与 error_msg）。@param {number} id */
+export function fetchAiLog(id) {
+  return request.get(API.adminAiLogDetail(id))
+}
+
+/** 标/取消差评。@param {number} id @param {boolean} isBad */
+export function markAiLogBad(id, isBad) {
+  return request.patch(API.adminAiLogBad(id), { is_bad: isBad })
+}

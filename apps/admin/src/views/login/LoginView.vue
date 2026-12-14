@@ -17,8 +17,8 @@
       <div class="login-brand__content">
         <div class="login-brand__mark">海</div>
         <p class="login-brand__eyebrow">MARITIME SILK ROAD · QUANZHOU</p>
-        <h1>海丝智游·泉州</h1>
-        <p class="login-brand__subtitle">管理端脚手架</p>
+        <h1>刺桐寻宝·泉州</h1>
+        <p class="login-brand__subtitle">泉州世遗研学 · 教师端</p>
         <p class="login-brand__desc">
           这个工程只保留管理员登录、登录后的空布局和一个空白起点页。
           菜单、路由、页面、接口由你在课程任务中添加。
@@ -47,8 +47,8 @@
     <section class="login-panel">
       <div class="login-card">
         <div class="login-card__head">
-          <span class="login-card__badge">管理端</span>
-          <h2>登录后台</h2>
+          <span class="login-card__badge">教师端</span>
+          <h2>登录教师端</h2>
           <p>使用管理员账号进入内容管理系统</p>
         </div>
 

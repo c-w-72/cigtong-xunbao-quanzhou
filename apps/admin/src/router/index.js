@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 管理端路由表与全局守卫。
  *
  * 职责：声明登录页、后台布局下的页面、403/404，并统一处理标题、登录校验与首次资料拉取。
@@ -31,6 +31,36 @@ const routes = [
         name: 'welcome',
         component: () => import('../views/welcome/WelcomeView.vue'),
         meta: { title: '开始', requiresAuth: true }
+      },
+      {
+        path: 'spots',
+        name: 'spots',
+        component: () => import('../views/spots/SpotsView.vue'),
+        meta: { title: '点位管理', requiresAuth: true }
+      },
+      {
+        path: 'guides',
+        name: 'guides',
+        component: () => import('../views/guides/GuidesView.vue'),
+        meta: { title: '讲解词', requiresAuth: true }
+      },
+      {
+        path: 'users',
+        name: 'users',
+        component: () => import('../views/users/UsersView.vue'),
+        meta: { title: '学生管理', requiresAuth: true }
+      },
+      {
+        path: 'checkins',
+        name: 'checkins',
+        component: () => import('../views/checkins/CheckinsView.vue'),
+        meta: { title: '盖章记录', requiresAuth: true }
+      },
+      {
+        path: 'ai-logs',
+        name: 'ai-logs',
+        component: () => import('../views/ai/AiLogsView.vue'),
+        meta: { title: 'AI 记录', requiresAuth: true }
       }
     ]
   },
@@ -68,7 +98,7 @@ const router = createRouter({
  */
 router.beforeEach(async (to) => {
   const auth = useAuthStore()
-  const appTitle = import.meta.env.VITE_APP_TITLE || '海丝智游·泉州 管理端'
+  const appTitle = import.meta.env.VITE_APP_TITLE || '刺桐寻宝·泉州 教师端'
   document.title = to.meta.title ? `${to.meta.title} · ${appTitle}` : appTitle
 
   // 公开页直接放行；但已登录还去登录页没有意义，送回起点页。

@@ -1,4 +1,4 @@
-<!--
+﻿<!--
   AdminLayout.vue：登录后的整体外壳。
 
   职责：侧边栏（品牌、菜单、收起）、顶栏（面包屑、刷新、账号菜单）、内容出口，
@@ -16,10 +16,10 @@
     <aside class="admin-sidebar" :class="{ 'is-collapsed': collapsed }">
       <!-- 品牌区：收起时只留方形标记 -->
       <div class="admin-brand">
-        <span class="brand-mark">海</span>
+        <span class="brand-mark">刺</span>
         <div v-show="!collapsed" class="brand-text">
-          <strong>海丝智游·泉州</strong>
-          <span>管理端</span>
+          <strong>刺桐寻宝·泉州</strong>
+          <span>教师端</span>
         </div>
       </div>
 
@@ -151,7 +151,19 @@
 import { computed, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowDown, Expand, Fold, Lock, Refresh, SwitchButton } from '@element-plus/icons-vue'
+import {
+  ArrowDown,
+  ChatDotRound,
+  Expand,
+  Fold,
+  Location,
+  Lock,
+  Refresh,
+  Reading,
+  Stamp,
+  SwitchButton,
+  User
+} from '@element-plus/icons-vue'
 import { useAuthStore } from '../stores/auth'
 
 const route = useRoute()
@@ -168,7 +180,13 @@ const avatarText = computed(() => (auth.displayName || '管').slice(0, 1))
  * 加一项需要 path（与 router 里的完整地址一致）、title、icon。
  * icon 是组件对象。menuItems 现在是普通数组，包不包都不代理；将来改成 ref/reactive 时才需要 markRaw。
  */
-const menuItems = []
+const menuItems = [
+  { path: '/spots', title: '点位管理', icon: Location },
+  { path: '/guides', title: '讲解词', icon: Reading },
+  { path: '/users', title: '学生管理', icon: User },
+  { path: '/checkins', title: '盖章记录', icon: Stamp },
+  { path: '/ai-logs', title: 'AI 记录', icon: ChatDotRound }
+]
 
 // ---------- 顶栏交互 ----------
 function refreshPage() {
