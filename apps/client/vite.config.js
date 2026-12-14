@@ -1,0 +1,29 @@
+/**
+ * 用户端（uni-app，当前按 H5 构建）的 Vite 配置。
+ *
+ * 职责：挂载 uni 插件、固定开发端口，并把接口与静态资源请求代理到本机后端。
+ * 依赖：vite、@dcloudio/vite-plugin-uni，以及本机 5000 端口的后端服务。
+ * 被谁依赖：npm run dev:h5 / npm run build:h5 读取本文件；页面代码不直接引用它。
+ * 扩展与跨端：代理只在开发服务器生效，生产环境的接口地址由 VITE_API_BASE 决定；
+ * 新增后端静态目录时在这里补一条 proxy，否则 H5 开发时会 404。
+ */
+
+import { defineConfig } from 'vite'
+import uniPlugin from '@dcloudio/vite-plugin-uni'
+
+// 不同安装方式下插件可能导出为函数或 { default }，这里统一取到函数，避免启动时报错。
+const uni = typeof uniPlugin === 'function' ? uniPlugin : uniPlugin.default
+
+export default defineConfig({
+  plugins: [uni()],
+  server: {
+    // 与管理端 5173 错开，两个前端可以同时启动。
+    port: 5174,
+    proxy: {
+      // 把页面里的相对路径转发到同一个后端，开发时不用处理跨域。
+      '/api': { target: 'http://127.0.0.1:5000', changeOrigin: true },
+      '/static': { target: 'http://127.0.0.1:5000', changeOrigin: true },
+      '/uploads': { target: 'http://127.0.0.1:5000', changeOrigin: true }
+    }
+  }
+})

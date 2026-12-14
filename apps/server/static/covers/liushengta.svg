@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0B3C5D"/>
+      <stop offset="58%" stop-color="#12546F"/>
+      <stop offset="100%" stop-color="#2A9D8F"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="35%" r="70%">
+      <stop offset="0%" stop-color="#F7F3EA" stop-opacity=".18"/>
+      <stop offset="100%" stop-color="#F7F3EA" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg)"/>
+  <rect width="800" height="500" fill="url(#glow)"/>
+  <g opacity=".18" stroke="#F7F3EA" fill="none" stroke-width="2">
+    <path d="M0 420 Q100 390 200 420 T400 420 T600 420 T800 420"/>
+    <path d="M0 445 Q100 415 200 445 T400 445 T600 445 T800 445"/>
+    <path d="M0 470 Q100 440 200 470 T400 470 T600 470 T800 470"/>
+  </g>
+  
+      <g fill="none" stroke="#F7F3EA" stroke-width="7">
+        <path d="M330 360 L400 120 L470 360 Z"/>
+        <path d="M350 290 H450"/><path d="M362 240 H438"/><path d="M374 195 H426"/>
+        <path d="M300 360 H500"/>
+      </g>
+      <circle cx="400" cy="105" r="10" fill="#E76F51"/>
+    
+  <text x="60" y="76" fill="#F7F3EA" font-size="20" opacity=".7" font-family="Microsoft YaHei, sans-serif">海丝智游 · 泉州</text>
+  <text x="60" y="430" fill="#F7F3EA" font-size="42" font-weight="700" font-family="Microsoft YaHei, sans-serif">六胜塔</text>
+  <text x="62" y="466" fill="#F7F3EA" font-size="19" opacity=".75" font-family="Microsoft YaHei, sans-serif">泉州湾航标</text>
+</svg>

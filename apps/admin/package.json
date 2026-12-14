@@ -1,0 +1,24 @@
+{
+  "name": "@haisi/starter-admin",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0"
+  },
+  "dependencies": {
+    "@element-plus/icons-vue": "2.3.2",
+    "@haisi/starter-contracts": "*",
+    "axios": "1.21.0",
+    "element-plus": "2.14.7",
+    "pinia": "2.1.7",
+    "vue": "3.4.21",
+    "vue-router": "4.3.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "5.2.4",
+    "vite": "5.2.8"
+  }
+}

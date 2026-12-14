@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0B3C5D"/>
+      <stop offset="58%" stop-color="#12546F"/>
+      <stop offset="100%" stop-color="#2A9D8F"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="35%" r="70%">
+      <stop offset="0%" stop-color="#F7F3EA" stop-opacity=".18"/>
+      <stop offset="100%" stop-color="#F7F3EA" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg)"/>
+  <rect width="800" height="500" fill="url(#glow)"/>
+  <g opacity=".18" stroke="#F7F3EA" fill="none" stroke-width="2">
+    <path d="M0 420 Q100 390 200 420 T400 420 T600 420 T800 420"/>
+    <path d="M0 445 Q100 415 200 445 T400 445 T600 445 T800 445"/>
+    <path d="M0 470 Q100 440 200 470 T400 470 T600 470 T800 470"/>
+  </g>
+  
+      <g stroke="#F7F3EA" stroke-width="8" fill="none">
+        <path d="M180 300 H620"/><path d="M220 300 V380"/><path d="M310 300 V380"/>
+        <path d="M400 300 V380"/><path d="M490 300 V380"/><path d="M580 300 V380"/>
+        <path d="M160 380 Q400 410 640 380"/>
+      </g>
+      <path d="M520 230 L590 230 L560 285 L550 285 Z" fill="#E76F51" opacity=".9"/>
+    
+  <text x="60" y="76" fill="#F7F3EA" font-size="20" opacity=".7" font-family="Microsoft YaHei, sans-serif">海丝智游 · 泉州</text>
+  <text x="60" y="430" fill="#F7F3EA" font-size="42" font-weight="700" font-family="Microsoft YaHei, sans-serif">石湖码头</text>
+  <text x="62" y="466" fill="#F7F3EA" font-size="19" opacity=".75" font-family="Microsoft YaHei, sans-serif">林銮渡外港</text>
+</svg>

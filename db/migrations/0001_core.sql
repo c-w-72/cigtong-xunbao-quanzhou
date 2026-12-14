@@ -1,0 +1,125 @@
+SET NAMES utf8mb4;
+SET time_zone = '+08:00';
+
+CREATE TABLE IF NOT EXISTS scenic_spot (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  name VARCHAR(100) NOT NULL,
+  category VARCHAR(32) NOT NULL,
+  district VARCHAR(32) NOT NULL,
+  lng DECIMAL(10,6) NOT NULL,
+  lat DECIMAL(10,6) NOT NULL,
+  address VARCHAR(255) NOT NULL DEFAULT '',
+  open_time VARCHAR(120) NOT NULL DEFAULT '',
+  ticket VARCHAR(120) NOT NULL DEFAULT '',
+  image VARCHAR(255) NOT NULL DEFAULT '',
+  summary VARCHAR(500) NOT NULL DEFAULT '',
+  description TEXT NULL,
+  status TINYINT(1) NOT NULL DEFAULT 1,
+  is_recommend TINYINT(1) NOT NULL DEFAULT 0,
+  sort_order INT NOT NULL DEFAULT 0,
+  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_name (name),
+  KEY idx_status_sort (status, sort_order, id),
+  KEY idx_district (district),
+  KEY idx_category (category),
+  KEY idx_recommend (is_recommend, status, sort_order)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS guide_text (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  spot_id BIGINT UNSIGNED NOT NULL,
+  title VARCHAR(150) NOT NULL,
+  content LONGTEXT NOT NULL,
+  source VARCHAR(255) NOT NULL DEFAULT '',
+  sort_order INT NOT NULL DEFAULT 0,
+  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_spot_sort (spot_id, sort_order, id),
+  CONSTRAINT fk_guide_spot FOREIGN KEY (spot_id) REFERENCES scenic_spot (id)
+    ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS `user` (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  device_id CHAR(36) NOT NULL,
+  nickname VARCHAR(50) NOT NULL DEFAULT '海丝游客',
+  avatar VARCHAR(255) NOT NULL DEFAULT '',
+  status TINYINT(1) NOT NULL DEFAULT 1,
+  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_active_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_device (device_id),
+  KEY idx_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS favorite (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id BIGINT UNSIGNED NOT NULL,
+  spot_id BIGINT UNSIGNED NOT NULL,
+  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_user_spot (user_id, spot_id),
+  KEY idx_spot (spot_id),
+  CONSTRAINT fk_fav_user FOREIGN KEY (user_id) REFERENCES `user` (id)
+    ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_fav_spot FOREIGN KEY (spot_id) REFERENCES scenic_spot (id)
+    ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS checkin (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id BIGINT UNSIGNED NOT NULL,
+  spot_id BIGINT UNSIGNED NOT NULL,
+  lat DECIMAL(10,6) NOT NULL,
+  lng DECIMAL(10,6) NOT NULL,
+  distance_m INT UNSIGNED NOT NULL,
+  radius_m INT UNSIGNED NOT NULL,
+  checkin_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_user_time (user_id, checkin_time),
+  KEY idx_spot_time (spot_id, checkin_time),
+  CONSTRAINT fk_checkin_user FOREIGN KEY (user_id) REFERENCES `user` (id)
+    ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_checkin_spot FOREIGN KEY (spot_id) REFERENCES scenic_spot (id)
+    ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS chat_log (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id BIGINT UNSIGNED NOT NULL,
+  spot_id BIGINT UNSIGNED NULL,
+  conversation_id CHAR(36) NOT NULL,
+  question TEXT NOT NULL,
+  answer MEDIUMTEXT NOT NULL,
+  provider VARCHAR(32) NOT NULL DEFAULT '',
+  model VARCHAR(64) NOT NULL DEFAULT '',
+  is_bad TINYINT(1) NOT NULL DEFAULT 0,
+  error_msg VARCHAR(500) NOT NULL DEFAULT '',
+  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_user_time (user_id, create_time),
+  KEY idx_spot_time (spot_id, create_time),
+  KEY idx_bad_time (is_bad, create_time),
+  KEY idx_conversation (conversation_id),
+  CONSTRAINT fk_chat_user FOREIGN KEY (user_id) REFERENCES `user` (id)
+    ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_chat_spot FOREIGN KEY (spot_id) REFERENCES scenic_spot (id)
+    ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS admin (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  username VARCHAR(50) NOT NULL,
+  password_hash VARCHAR(255) NOT NULL,
+  name VARCHAR(50) NOT NULL,
+  status TINYINT(1) NOT NULL DEFAULT 1,
+  last_login_time DATETIME NULL,
+  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_username (username),
+  KEY idx_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

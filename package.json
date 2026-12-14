@@ -1,0 +1,18 @@
+{
+  "name": "haisi-tour-starter",
+  "version": "1.0.0",
+  "private": true,
+  "description": "海丝智游·泉州 学生初始项目 monorepo",
+  "workspaces": [
+    "apps/admin",
+    "apps/client",
+    "packages/contracts"
+  ],
+  "scripts": {
+    "dev:admin": "npm run dev -w @haisi/starter-admin",
+    "dev:client": "npm run dev:h5 -w @haisi/starter-client",
+    "build:admin": "npm run build -w @haisi/starter-admin",
+    "build:client": "npm run build:h5 -w @haisi/starter-client",
+    "build": "npm run build:admin && npm run build:client"
+  }
+}

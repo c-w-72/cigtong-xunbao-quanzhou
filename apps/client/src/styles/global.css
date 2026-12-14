@@ -1,0 +1,245 @@
+/*
+ * 全局样式与设计变量。
+ *
+ * 职责：定义颜色、圆角、阴影、字体变量，重置 uni-app 内置组件的基础样式，
+ * 并提供页面、卡片、按钮、标签等通用类。
+ * 依赖：无；由 src/main.js 引入一次，作用于所有页面。
+ * 被谁依赖：App.vue 与各页面样式读取这里的 CSS 变量，新增页面可直接复用下面的通用类。
+ * 扩展与跨端：尺寸用 rpx，让 H5 和微信小程序都按屏幕宽度缩放；文件末尾的宽屏
+ * 媒体查询通常只在 H5 桌面浏览器命中。
+ */
+
+/* ---------- 设计变量 ---------- */
+:root {
+  --color-primary: #0b3c5d;
+  --color-primary-deep: #082d46;
+  --color-secondary: #2a9d8f;
+  --color-accent: #e76f51;
+  --color-paper: #f7f3ea;
+  --color-surface: #ffffff;
+  --color-ink: #1f2933;
+  --color-muted: #6b7280;
+  --color-border: #e5e0d5;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --shadow-card: 0 6px 24px rgba(11, 60, 93, 0.08);
+  --font-body: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-title: "Songti SC", "STSong", "SimSun", serif;
+}
+
+/* ---------- 基础重置 ---------- */
+/* page 是 uni-app 的页面根节点，相当于 H5 的 body，全局字体和底色在这里设一次。 */
+page {
+  background-color: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: 28rpx;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 统一盒模型，避免 padding 和 border 把固定宽高的元素撑开。 */
+view,
+text,
+image,
+button,
+input,
+textarea,
+scroll-view {
+  box-sizing: border-box;
+}
+
+/* 抹掉按钮的默认外观，具体配色交给下面的 .btn-* 类。 */
+button {
+  margin: 0;
+  padding: 0;
+  font-size: 28rpx;
+  line-height: 1.4;
+  color: inherit;
+  background: transparent;
+  border-radius: 0;
+}
+
+/* 去掉 uni-app 按钮自带的描边伪元素，避免和自定义边框叠成双线。 */
+button::after {
+  border: none;
+}
+
+input {
+  font-family: var(--font-body);
+}
+
+/* ---------- 通用布局与组件类 ---------- */
+.page {
+  min-height: 100vh;
+  background-color: var(--color-paper);
+}
+
+/* 有底部 TabBar 的页面用它留出占位，并叠加 iPhone 底部安全区。 */
+.page--tab {
+  padding-bottom: calc(132rpx + env(safe-area-inset-bottom));
+}
+
+.container {
+  padding: 24rpx 28rpx;
+}
+
+.card {
+  background: var(--color-surface);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+
+/* env() 在不支持安全区的设备上取 0，不会额外增加间距。 */
+.safe-top {
+  padding-top: calc(env(safe-area-inset-top) + 20rpx);
+}
+
+.safe-bottom {
+  padding-bottom: calc(24rpx + env(safe-area-inset-bottom));
+}
+
+.muted {
+  color: var(--color-muted);
+}
+
+.small {
+  font-size: 24rpx;
+}
+
+.strong {
+  font-weight: 600;
+}
+
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 36rpx 0 18rpx;
+}
+
+.section-title {
+  font-family: var(--font-title);
+  font-size: 36rpx;
+  font-weight: 700;
+  color: var(--color-primary);
+  letter-spacing: 1rpx;
+}
+
+.section-more {
+  font-size: 24rpx;
+  color: var(--color-secondary);
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  height: 40rpx;
+  padding: 0 14rpx;
+  margin-right: 10rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  color: var(--color-primary);
+  background: rgba(11, 60, 93, 0.07);
+  white-space: nowrap;
+}
+
+.tag--teal {
+  color: #1d756b;
+  background: rgba(42, 157, 143, 0.12);
+}
+
+.tag--accent {
+  color: #b64b32;
+  background: rgba(231, 111, 81, 0.13);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 84rpx;
+  padding: 0 30rpx;
+  border-radius: var(--radius-sm);
+  font-size: 28rpx;
+  font-weight: 600;
+  letter-spacing: 0.5rpx;
+}
+
+.btn-primary {
+  color: #ffffff;
+  background: var(--color-primary);
+}
+
+.btn-accent {
+  color: #ffffff;
+  background: var(--color-accent);
+}
+
+.btn-ghost {
+  color: var(--color-primary);
+  background: transparent;
+  border: 1rpx solid rgba(11, 60, 93, 0.24);
+}
+
+.btn-soft {
+  color: var(--color-primary);
+  background: rgba(11, 60, 93, 0.07);
+}
+
+.btn[disabled] {
+  opacity: 0.55;
+}
+
+.btn-block {
+  width: 100%;
+}
+
+/* 两行后省略；-webkit- 前缀在 H5 和小程序的 WebView 里都需要。 */
+.line-clamp-2 {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.pre-wrap {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.divider {
+  height: 1rpx;
+  background: var(--color-border);
+}
+
+/* 纯 CSS 加载圈，不依赖图片或组件库。 */
+.spinner {
+  width: 44rpx;
+  height: 44rpx;
+  border: 4rpx solid rgba(11, 60, 93, 0.14);
+  border-top-color: var(--color-secondary);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 桌面浏览器打开 H5 时把内容收成手机宽度并居中，避免页面被拉得过宽。 */
+@media screen and (min-width: 520px) {
+  page {
+    background: #ece7dc;
+  }
+
+  .page {
+    max-width: 430px;
+    margin: 0 auto;
+    box-shadow: 0 0 32px rgba(8, 45, 70, 0.12);
+  }
+}

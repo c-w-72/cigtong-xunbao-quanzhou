@@ -1,0 +1,18 @@
+{
+  "pages": [
+    {
+      "path": "pages/index/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "海丝智游·泉州"
+      }
+    }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "white",
+    "navigationBarTitleText": "海丝智游·泉州",
+    "navigationBarBackgroundColor": "#0B3C5D",
+    "backgroundColor": "#F7F3EA",
+    "backgroundTextStyle": "dark"
+  }
+}

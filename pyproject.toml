@@ -1,0 +1,37 @@
+[project]
+name = "haisi-tour-starter"
+version = "1.0.0"
+description = "海丝智游·泉州 学生初始项目"
+requires-python = ">=3.10"
+dependencies = [
+  "flask>=3.0,<4",
+  "flask-cors>=4.0,<7",
+  "pymysql>=1.1,<1.2",
+  "cryptography>=42,<51",
+  "pyjwt>=2.8,<3",
+  "python-dotenv>=1.0,<2",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.0,<9",
+  "ruff>=0.6,<1",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B", "BLE", "RUF"]
+allowed-confusables = ["，", "；", "：", "（", "）", "。", "？", "！"]
+
+[tool.ruff.lint.per-file-ignores]
+"apps/server/scripts/*.py" = ["E402"]
+
+[tool.pytest.ini_options]
+testpaths = ["apps/server/tests"]
+pythonpath = [".", "apps/server", "apps/server/scripts"]
