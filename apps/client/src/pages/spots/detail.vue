@@ -80,7 +80,8 @@ async function load() {
     spot.value = data
     guides.value = data.guides || []
     favorite.value = Boolean(data.is_favorite)
-    route.value = findRouteBySpot(data.id) || null
+    // 路线按名称匹配：主键是自增值，换机器重新导入后 id 会变
+    route.value = findRouteBySpot(data.name) || null
     state.value = 'ok'
     uni.setNavigationBarTitle({ title: data.name })
   } catch (error) {
