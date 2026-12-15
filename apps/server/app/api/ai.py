@@ -144,9 +144,17 @@ def chat():
         )
 
         chunks: list[str] = []
+        total_chars = 0
         try:
             for piece in ai.stream_upstream(messages):
+                # 硬上限：上游即使失控，也只保留前 MAX_ANSWER_CHARS 个字符
+                room = ai.MAX_ANSWER_CHARS - total_chars
+                if room <= 0:
+                    break
+                if len(piece) > room:
+                    piece = piece[:room]
                 chunks.append(piece)
+                total_chars += len(piece)
                 yield ai.sse_frame("delta", {"content": piece})
 
             # 先落库再发 done：客户端拿到 log_id 时记录一定已经存在

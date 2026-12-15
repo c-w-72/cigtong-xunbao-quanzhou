@@ -103,32 +103,34 @@ def list_users(
     params: list[Any] = []
     if keyword:
         like = f"%{keyword}%"
-        where.append("(nickname LIKE %s OR device_id LIKE %s)")
+        where.append("(u.nickname LIKE %s OR u.device_id LIKE %s)")
         params.extend([like, like])
     if status is not None:
-        where.append("status = %s")
+        where.append("u.status = %s")
         params.append(status)
 
     clause = " AND ".join(where)
-    total = int(fetch_value(f"SELECT COUNT(*) AS c FROM `user` WHERE {clause}", params, 0) or 0)
+    total = int(fetch_value(f"SELECT COUNT(*) AS c FROM `user` u WHERE {clause}", params, 0) or 0)
     if total == 0:
         return [], 0
 
     offset = (page - 1) * page_size
+    # 收藏/打卡数用 LEFT JOIN 聚合一次带出，避免逐行再查（原实现每页 2N 条 SQL）
     rows = fetch_all(
-        f"SELECT {USER_COLUMNS} FROM `user` WHERE {clause} "
-        "ORDER BY id DESC LIMIT %s OFFSET %s",
+        f"SELECT {', '.join('u.' + column.strip() for column in USER_COLUMNS.split(','))}, "
+        "COALESCE(f.c, 0) AS favorite_count, COALESCE(c.c, 0) AS checkin_count "
+        "FROM `user` u "
+        "LEFT JOIN (SELECT user_id, COUNT(*) AS c FROM favorite GROUP BY user_id) f ON f.user_id = u.id "
+        "LEFT JOIN (SELECT user_id, COUNT(*) AS c FROM checkin GROUP BY user_id) c ON c.user_id = u.id "
+        f"WHERE {clause} "
+        "ORDER BY u.id DESC LIMIT %s OFFSET %s",
         [*params, page_size, offset],
     )
     items = []
     for row in rows:
         item = public_view(row)
         # 列表额外带收藏/打卡数，教师一眼看出活跃度
-        item["favorite_count"] = int(
-            fetch_value("SELECT COUNT(*) AS c FROM favorite WHERE user_id = %s", (row["id"],), 0) or 0
-        )
-        item["checkin_count"] = int(
-            fetch_value("SELECT COUNT(*) AS c FROM checkin WHERE user_id = %s", (row["id"],), 0) or 0
-        )
+        item["favorite_count"] = int(row["favorite_count"])
+        item["checkin_count"] = int(row["checkin_count"])
         items.append(item)
     return items, total

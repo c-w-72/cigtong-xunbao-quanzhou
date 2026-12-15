@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 from flask import Blueprint, request
+from pymysql.err import IntegrityError
 
 from ..auth import admin_required
 from ..errors import BizError
@@ -136,7 +137,11 @@ def create_spot():
     data = _payload(json_body())
     if spot_repo.name_taken(data["name"]):
         raise BizError(409, "景点名称已存在")
-    spot_id = spot_repo.create(data)
+    try:
+        spot_id = spot_repo.create(data)
+    except IntegrityError:
+        # 并发下“先查后插”可能同时通过预检，这里用唯一键兜底，保证返回 409 而不是 500
+        raise BizError(409, "景点名称已存在") from None
     return ok({"id": spot_id})
 
 
@@ -153,7 +158,10 @@ def update_spot(spot_id: str):
     data = _payload(json_body())
     if spot_repo.name_taken(data["name"], exclude_id=number):
         raise BizError(409, "景点名称已存在")
-    spot_repo.update(number, data)
+    try:
+        spot_repo.update(number, data)
+    except IntegrityError:
+        raise BizError(409, "景点名称已存在") from None
     return ok({"id": number})
 
 

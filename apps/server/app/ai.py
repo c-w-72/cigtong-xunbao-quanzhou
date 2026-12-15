@@ -33,6 +33,10 @@ _hits: dict[str, deque[float]] = defaultdict(deque)
 SITE_NAME = "刺桐寻宝 · 泉州世遗研学"
 MAX_QUESTION_LEN = 500
 PROVIDER_NAME = "openai-compatible"
+# 单条回答累计上限（字符）：防止上游失控把 MEDIUMTEXT 写爆，也避免前端一次性渲染巨量文本
+MAX_ANSWER_CHARS = 20000
+# 请求上游时限制输出 token，提示词要求 2—5 句话，600 足够
+MAX_OUTPUT_TOKENS = 600
 
 SYSTEM_PROMPT = """你是「刺桐寻宝」研学项目的 AI 小导游，面向中学生讲解泉州世界遗产。
 规则：
@@ -119,7 +123,12 @@ def stream_upstream(messages: list[dict]) -> Iterator[str]:
     错误：连不上、非 200、超时都抛异常，由 api 层转成 error 帧并落库脱敏摘要。
     """
     payload = json.dumps(
-        {"model": settings.ai_model, "messages": messages, "stream": True},
+        {
+            "model": settings.ai_model,
+            "messages": messages,
+            "stream": True,
+            "max_tokens": MAX_OUTPUT_TOKENS,
+        },
         ensure_ascii=False,
     ).encode("utf-8")
     request = urllib.request.Request(

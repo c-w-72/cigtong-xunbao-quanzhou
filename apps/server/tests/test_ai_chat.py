@@ -188,3 +188,71 @@ def test_disabled_user_can_read_welcome_but_not_chat(client, ai_device, fake_str
     assert blocked.get_json()["code"] == 403
 
     client.patch(f"/api/admin/users/{user_id}/status", json={"status": 1}, headers=admin_headers)
+
+
+def test_chat_abort_persists_partial_answer(client, ai_device, monkeypatch, app):
+    """客户端中途断开（点「停止」）：已生成的半截回答照样落库，error_msg 记 client disconnected。"""
+    monkeypatch.setattr(ai_module, "configured", lambda: True)
+    ai_module.reset_rate_limit(ai_device)
+
+    def slow_stream(messages):
+        yield "前半句"
+        yield "后半句"
+        yield "第三句"
+
+    monkeypatch.setattr(ai_module, "stream_upstream", slow_stream)
+    headers = {"X-Device-Id": ai_device}
+    response = client.post(
+        "/api/ai/chat",
+        json={"question": "测试中止"},
+        headers=headers,
+        buffered=False,
+    )
+    assert response.status_code == 200
+
+    # 读到第一个 delta 就断开，模拟浏览器 AbortController.abort()
+    iterator = iter(response.response)
+    first = next(iterator)
+    first_text = first.decode("utf-8") if isinstance(first, bytes) else str(first)
+    assert "meta" in first_text
+    second = next(iterator)
+    second_text = second.decode("utf-8") if isinstance(second, bytes) else str(second)
+    assert "前半句" in second_text
+    response.close()
+    iterator.close()
+
+    with app.app_context():
+        row = fetch_one(
+            "SELECT answer, error_msg FROM chat_log WHERE question = %s ORDER BY id DESC LIMIT 1",
+            ("测试中止",),
+        )
+    assert row is not None
+    assert row["answer"] == "前半句"
+    assert row["error_msg"] == "client disconnected"
+
+
+def test_chat_truncates_overlong_answer(client, ai_device, monkeypatch, app):
+    """上游失控输出超长文本时，回答长度被硬上限截断，不会写爆数据库。"""
+    monkeypatch.setattr(ai_module, "configured", lambda: True)
+    ai_module.reset_rate_limit(ai_device)
+    piece = "长" * 1000
+    monkeypatch.setattr(
+        ai_module,
+        "stream_upstream",
+        lambda messages: (piece for _ in range(ai_module.MAX_ANSWER_CHARS // 1000 + 5)),
+    )
+    response = client.post(
+        "/api/ai/chat",
+        json={"question": "超长回答测试"},
+        headers={"X-Device-Id": ai_device},
+    )
+    assert response.status_code == 200
+    events = _sse_events(response.get_data(as_text=True))
+    assert "done" in [name for name, _ in events]
+    done = [payload for name, payload in events if name == "done"][-1]
+    with app.app_context():
+        row = fetch_one(
+            "SELECT answer FROM chat_log WHERE id = %s",
+            (done["log_id"],),
+        )
+    assert len(row["answer"]) == ai_module.MAX_ANSWER_CHARS
