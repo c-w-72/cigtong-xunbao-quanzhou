@@ -58,4 +58,6 @@ jobs:
           node-version: "20"
           cache: npm
       - run: npm ci
+      - name: 补 Linux 原生依赖（lockfile 在 Windows 生成，npm 可选依赖 bug）
+        run: npm install --no-save --no-package-lock @rollup/rollup-linux-x64-gnu @esbuild/linux-x64
       - run: npm run build
