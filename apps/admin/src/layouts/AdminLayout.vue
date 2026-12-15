@@ -68,7 +68,7 @@
             <el-icon><component :is="collapsed ? Expand : Fold" /></el-icon>
           </button>
           <el-breadcrumb separator="/">
-            <el-breadcrumb-item :to="{ path: '/welcome' }">首页</el-breadcrumb-item>
+            <el-breadcrumb-item :to="{ path: '/welcome' }">工作台</el-breadcrumb-item>
             <el-breadcrumb-item v-if="route.path !== '/welcome'">{{ route.meta.title || '页面' }}</el-breadcrumb-item>
           </el-breadcrumb>
         </div>
@@ -158,6 +158,7 @@ import {
   Fold,
   Location,
   Lock,
+  Odometer,
   Refresh,
   Reading,
   Stamp,
@@ -181,6 +182,7 @@ const avatarText = computed(() => (auth.displayName || '管').slice(0, 1))
  * icon 是组件对象。menuItems 现在是普通数组，包不包都不代理；将来改成 ref/reactive 时才需要 markRaw。
  */
 const menuItems = [
+  { path: '/welcome', title: '工作台', icon: Odometer },
   { path: '/spots', title: '点位管理', icon: Location },
   { path: '/guides', title: '讲解词', icon: Reading },
   { path: '/users', title: '学生管理', icon: User },

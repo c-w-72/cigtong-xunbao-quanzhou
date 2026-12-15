@@ -30,7 +30,7 @@ const routes = [
         path: 'welcome',
         name: 'welcome',
         component: () => import('../views/welcome/WelcomeView.vue'),
-        meta: { title: '开始', requiresAuth: true }
+        meta: { title: '工作台', requiresAuth: true }
       },
       {
         path: 'spots',

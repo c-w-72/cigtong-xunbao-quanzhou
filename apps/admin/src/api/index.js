@@ -166,3 +166,15 @@ export function fetchAiLog(id) {
 export function markAiLogBad(id, isBad) {
   return request.patch(API.adminAiLogBad(id), { is_bad: isBad })
 }
+
+// ---------------------------------------------------------------------------
+// 教师工作台
+// ---------------------------------------------------------------------------
+
+/**
+ * 教师工作台聚合数据：{counts, trend, top_spots, recent_checkins, recent_ai_logs}。
+ * @returns {Promise<object>}
+ */
+export function fetchDashboard() {
+  return request.get(API.adminDashboard)
+}
