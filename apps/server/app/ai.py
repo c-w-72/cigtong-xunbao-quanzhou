@@ -32,7 +32,6 @@ _hits: dict[str, deque[float]] = defaultdict(deque)
 
 SITE_NAME = "刺桐寻宝 · 泉州世遗研学"
 MAX_QUESTION_LEN = 500
-PROVIDER_NAME = "openai-compatible"
 
 SYSTEM_PROMPT = """你是「刺桐寻宝」研学项目的 AI 小导游，面向中学生讲解泉州世界遗产。
 规则：
@@ -53,6 +52,19 @@ def configured() -> bool:
 def model_name() -> str:
     """当前模型名；未配置时给占位值，避免 chat_log.model 出现空串难以排查。"""
     return settings.ai_model or "unset"
+
+
+def provider_name() -> str:
+    """按配置的地址推断服务商名，写进 SSE meta 与 chat_log.provider，便于排查。
+
+    只做展示与日志用途，不参与计费或路由；地址不是官方域名时统一记 openai-compatible。
+    """
+    url = settings.ai_api_url.lower()
+    if "deepseek" in url:
+        return "deepseek"
+    if "openai.com" in url:
+        return "openai"
+    return "openai-compatible"
 
 
 def sse_frame(event: str, payload: dict[str, Any]) -> str:
