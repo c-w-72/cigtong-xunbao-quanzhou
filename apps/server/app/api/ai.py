@@ -128,7 +128,7 @@ def chat():
     ai.check_rate_limit(user["device_id"])
 
     messages = ai.build_messages(question, spot, guides)
-    provider = ai.provider_name()
+    provider = ai.PROVIDER_NAME
     model = ai.model_name()
     user_id = user["id"]
 
