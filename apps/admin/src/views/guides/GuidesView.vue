@@ -28,7 +28,7 @@
         @keyup.enter="reload(1)"
         @clear="reload(1)"
       />
-      <el-button @click="reload(1)">查询</el-button>
+      <el-button :disabled="loading" @click="reload(1)">查询</el-button>
     </div>
 
     <el-table v-loading="loading" :data="rows" border stripe>
@@ -40,14 +40,21 @@
       <el-table-column prop="sort_order" label="排序" width="80" align="center" />
       <el-table-column label="操作" width="140" fixed="right">
         <template #default="{ row }">
-          <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
-          <el-button link type="danger" @click="remove(row)">删除</el-button>
+          <el-button link type="primary" :disabled="deletingId !== null" @click="openEdit(row)">编辑</el-button>
+          <el-button
+            link
+            type="danger"
+            :loading="deletingId === row.id"
+            :disabled="deletingId !== null"
+            @click="remove(row)"
+          >删除</el-button>
         </template>
       </el-table-column>
     </el-table>
 
     <el-pagination
       class="pager"
+      :disabled="loading"
       :current-page="query.page"
       :page-size="query.page_size"
       :total="total"
@@ -78,8 +85,8 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submit">保存</el-button>
+        <el-button :disabled="submitting" @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" :disabled="submitting" @click="submit">保存</el-button>
       </template>
     </el-dialog>
   </section>
@@ -99,6 +106,7 @@ const query = reactive({ page: 1, page_size: 10, spot_id: '', keyword: '' })
 
 const dialogVisible = ref(false)
 const submitting = ref(false)
+const deletingId = ref(null)
 const editing = ref(null)
 const formRef = ref(null)
 const form = reactive(emptyForm())
@@ -181,14 +189,22 @@ async function submit() {
 }
 
 async function remove(row) {
+  if (deletingId.value !== null) return
   try {
     await ElMessageBox.confirm(`确认删除「${row.title}」？`, '删除讲解词', { type: 'warning' })
   } catch {
     return
   }
-  await deleteGuide(row.id)
-  ElMessage.success('已删除')
-  await reload()
+  deletingId.value = row.id
+  try {
+    await deleteGuide(row.id)
+    ElMessage.success('已删除')
+    await reload()
+  } catch {
+    // 失败提示已由 request.js 统一处理
+  } finally {
+    deletingId.value = null
+  }
 }
 
 onMounted(async () => {

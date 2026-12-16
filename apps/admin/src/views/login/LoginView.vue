@@ -1,4 +1,4 @@
-﻿<!--
+<!--
   LoginView.vue：管理员登录页。
 
   职责：收集用户名/密码、调用 auth store 登录、按 redirect 参数回到原页面，
@@ -79,7 +79,7 @@
             <span class="login-card__hint">账号由 create_admin.py 创建</span>
           </div>
 
-          <el-button class="login-card__submit" type="primary" size="large" :loading="submitting" @click="submit">
+      <el-button class="login-card__submit" type="primary" size="large" :loading="submitting" :disabled="submitting" @click="submit">
             登录
           </el-button>
         </el-form>
@@ -392,5 +392,3 @@ async function submit() {
   font-size: 11px;
 }
 </style>
-
-

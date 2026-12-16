@@ -20,7 +20,7 @@
           <i class="health__dot" />
           {{ healthOk === false ? '后端未连通' : healthOk ? '服务正常' : '检测中' }}
         </span>
-        <el-button type="primary" :loading="loading" @click="load">刷新数据</el-button>
+        <el-button type="primary" :loading="loading" :disabled="loading" @click="load">刷新数据</el-button>
       </div>
     </header>
 

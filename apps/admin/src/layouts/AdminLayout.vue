@@ -1,4 +1,4 @@
-﻿<!--
+<!--
   AdminLayout.vue：登录后的整体外壳。
 
   职责：侧边栏（品牌、菜单、收起）、顶栏（面包屑、刷新、账号菜单）、内容出口，
@@ -140,7 +140,7 @@
       </el-form>
       <template #footer>
         <el-button @click="passwordVisible = false">取消</el-button>
-        <el-button type="primary" :loading="passwordSubmitting" @click="submitPassword">确认修改</el-button>
+        <el-button type="primary" :loading="passwordSubmitting" :disabled="passwordSubmitting" @click="submitPassword">确认修改</el-button>
       </template>
     </el-dialog>
   </div>

@@ -32,7 +32,7 @@
         @keyup.enter="reload(1)"
         @clear="reload(1)"
       />
-      <el-button @click="reload(1)">查询</el-button>
+      <el-button :disabled="loading" @click="reload(1)">查询</el-button>
     </div>
 
     <el-table v-loading="loading" :data="rows" border stripe>
@@ -53,8 +53,20 @@
       <el-table-column prop="create_time" label="时间" width="170" />
       <el-table-column label="操作" width="140" fixed="right">
         <template #default="{ row }">
-          <el-button link type="primary" @click="openDetail(row)">详情</el-button>
-          <el-button link :type="row.is_bad ? 'success' : 'danger'" @click="toggleBad(row)">
+          <el-button
+            link
+            type="primary"
+            :loading="openingId === row.id"
+            :disabled="openingId !== null || badBusyId !== null"
+            @click="openDetail(row)"
+          >详情</el-button>
+          <el-button
+            link
+            :type="row.is_bad ? 'success' : 'danger'"
+            :loading="badBusyId === row.id"
+            :disabled="openingId !== null || badBusyId !== null"
+            @click="toggleBad(row)"
+          >
             {{ row.is_bad ? '取消差评' : '标差评' }}
           </el-button>
         </template>
@@ -63,6 +75,7 @@
 
     <el-pagination
       class="pager"
+      :disabled="loading"
       :current-page="query.page"
       :page-size="query.page_size"
       :total="total"
@@ -91,7 +104,7 @@
         <p class="qa__answer">{{ detail.answer || '（模型未返回内容）' }}</p>
       </div>
       <template #footer>
-        <el-button type="danger" plain @click="markFromDetail(true)">标差评</el-button>
+        <el-button type="danger" plain :loading="detailBusy" :disabled="detailBusy" @click="markFromDetail(true)">标差评</el-button>
         <el-button @click="detailVisible = false">关闭</el-button>
       </template>
     </el-dialog>
@@ -112,6 +125,9 @@ const query = reactive({ page: 1, page_size: 10, spot_id: '', is_bad: '', keywor
 
 const detailVisible = ref(false)
 const detail = ref(null)
+const openingId = ref(null)
+const badBusyId = ref(null)
+const detailBusy = ref(false)
 
 async function loadSpotOptions() {
   const data = await fetchSpots({ page: 1, page_size: 100 })
@@ -137,23 +153,47 @@ async function reload(page = query.page) {
 }
 
 async function openDetail(row) {
-  detail.value = await fetchAiLog(row.id)
-  detailVisible.value = true
+  if (openingId.value !== null || badBusyId.value !== null) return
+  openingId.value = row.id
+  try {
+    detail.value = await fetchAiLog(row.id)
+    detailVisible.value = true
+  } catch {
+    // 失败提示已由 request.js 统一处理
+  } finally {
+    openingId.value = null
+  }
 }
 
 async function toggleBad(row) {
+  if (openingId.value !== null || badBusyId.value !== null) return
   const next = !row.is_bad
-  await markAiLogBad(row.id, next)
-  row.is_bad = next ? 1 : 0
-  ElMessage.success(next ? '已标差评' : '已取消差评')
-  if (query.is_bad !== '') await reload()
+  badBusyId.value = row.id
+  try {
+    await markAiLogBad(row.id, next)
+    row.is_bad = next ? 1 : 0
+    ElMessage.success(next ? '已标差评' : '已取消差评')
+    if (query.is_bad !== '') await reload()
+  } catch {
+    // 失败提示已由 request.js 统一处理
+  } finally {
+    badBusyId.value = null
+  }
 }
 
 async function markFromDetail(isBad) {
-  await markAiLogBad(detail.value.id, isBad)
-  ElMessage.success('已标差评')
-  detailVisible.value = false
-  await reload()
+  if (detailBusy.value) return
+  detailBusy.value = true
+  try {
+    await markAiLogBad(detail.value.id, isBad)
+    ElMessage.success('已标差评')
+    detailVisible.value = false
+    await reload()
+  } catch {
+    // 失败提示已由 request.js 统一处理
+  } finally {
+    detailBusy.value = false
+  }
 }
 
 onMounted(async () => {

@@ -14,7 +14,7 @@
         <h1>盖章记录</h1>
         <p>学生到点位 500 米内才能盖章，距离由后端重算。导出 CSV 带 BOM，Excel 打开中文不乱码。</p>
       </div>
-      <el-button type="primary" :icon="Download" :loading="exporting" @click="doExport">导出 CSV</el-button>
+      <el-button type="primary" :icon="Download" :loading="exporting" :disabled="exporting" @click="doExport">导出 CSV</el-button>
     </header>
 
     <div class="toolbar">
@@ -40,7 +40,7 @@
         value-format="YYYY-MM-DD"
         @change="reload(1)"
       />
-      <el-button @click="reload(1)">查询</el-button>
+      <el-button :disabled="loading" @click="reload(1)">查询</el-button>
     </div>
 
     <el-table v-loading="loading" :data="rows" border stripe>
@@ -59,6 +59,7 @@
 
     <el-pagination
       class="pager"
+      :disabled="loading"
       :current-page="query.page"
       :page-size="query.page_size"
       :total="total"
@@ -110,12 +111,15 @@ async function reload(page = query.page) {
 }
 
 async function doExport() {
+  if (exporting.value) return
   exporting.value = true
   try {
     const response = await exportCheckins(filters.value)
     const filename = downloadResponse(response, 'checkins.csv')
     const count = response.headers?.['x-row-count'] || ''
     ElMessage.success(`已导出 ${filename}${count ? `（${count} 条）` : ''}`)
+  } catch {
+    // 失败提示已由 request.js / 拦截器统一处理
   } finally {
     exporting.value = false
   }

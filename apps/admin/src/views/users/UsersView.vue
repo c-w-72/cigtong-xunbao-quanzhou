@@ -31,7 +31,7 @@
         <el-option label="正常" :value="1" />
         <el-option label="已停用" :value="0" />
       </el-select>
-      <el-button @click="reload(1)">查询</el-button>
+      <el-button :disabled="loading" @click="reload(1)">查询</el-button>
     </div>
 
     <el-table v-loading="loading" :data="rows" border stripe>
@@ -51,7 +51,13 @@
       </el-table-column>
       <el-table-column label="操作" width="120" fixed="right">
         <template #default="{ row }">
-          <el-button link :type="row.status === 1 ? 'danger' : 'primary'" @click="toggle(row)">
+          <el-button
+            link
+            :type="row.status === 1 ? 'danger' : 'primary'"
+            :loading="togglingId === row.id"
+            :disabled="togglingId !== null"
+            @click="toggle(row)"
+          >
             {{ row.status === 1 ? '停用' : '启用' }}
           </el-button>
         </template>
@@ -60,6 +66,7 @@
 
     <el-pagination
       class="pager"
+      :disabled="loading"
       :current-page="query.page"
       :page-size="query.page_size"
       :total="total"
@@ -80,6 +87,7 @@ import { fetchUsers, patchUserStatus } from '../../api'
 const rows = ref([])
 const total = ref(0)
 const loading = ref(false)
+const togglingId = ref(null)
 const query = reactive({ page: 1, page_size: 10, keyword: '', status: '' })
 
 async function reload(page = query.page) {
@@ -100,6 +108,7 @@ async function reload(page = query.page) {
 }
 
 async function toggle(row) {
+  if (togglingId.value !== null) return
   const next = row.status === 1 ? 0 : 1
   if (next === 0) {
     try {
@@ -112,9 +121,16 @@ async function toggle(row) {
       return
     }
   }
-  await patchUserStatus(row.id, next)
-  ElMessage.success(next === 1 ? '已启用' : '已停用')
-  await reload()
+  togglingId.value = row.id
+  try {
+    await patchUserStatus(row.id, next)
+    ElMessage.success(next === 1 ? '已启用' : '已停用')
+    await reload()
+  } catch {
+    // 失败提示已由 request.js 统一处理
+  } finally {
+    togglingId.value = null
+  }
 }
 
 onMounted(() => reload(1))

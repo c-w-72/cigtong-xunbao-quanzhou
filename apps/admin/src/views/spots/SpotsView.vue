@@ -34,7 +34,7 @@
         <el-option label="已上架" :value="1" />
         <el-option label="已下架" :value="0" />
       </el-select>
-      <el-button @click="reload(1)">查询</el-button>
+      <el-button :disabled="loading" @click="reload(1)">查询</el-button>
     </div>
 
     <el-table v-loading="loading" :data="rows" border stripe class="table">
@@ -58,18 +58,37 @@
       </el-table-column>
       <el-table-column label="操作" width="280" fixed="right">
         <template #default="{ row }">
-          <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
-          <el-button link type="primary" @click="toggleStatus(row)">
+          <el-button link type="primary" :disabled="rowBusy" @click="openEdit(row)">编辑</el-button>
+          <el-button
+            link
+            type="primary"
+            :loading="togglingId === row.id"
+            :disabled="rowBusy"
+            @click="toggleStatus(row)"
+          >
             {{ row.status === 1 ? '下架' : '上架' }}
           </el-button>
-          <el-button link type="primary" @click="editSort(row)">排序</el-button>
-          <el-button link type="danger" @click="remove(row)">删除</el-button>
+          <el-button
+            link
+            type="primary"
+            :loading="sortingId === row.id"
+            :disabled="rowBusy"
+            @click="editSort(row)"
+          >排序</el-button>
+          <el-button
+            link
+            type="danger"
+            :loading="deletingId === row.id"
+            :disabled="rowBusy"
+            @click="remove(row)"
+          >删除</el-button>
         </template>
       </el-table-column>
     </el-table>
 
     <el-pagination
       class="pager"
+      :disabled="loading"
       :current-page="query.page"
       :page-size="query.page_size"
       :total="total"
@@ -150,22 +169,22 @@
           <div class="upload-row">
             <img v-if="form.image" :src="form.image" class="cover cover--lg" alt="" />
             <el-upload :show-file-list="false" :before-upload="beforeUpload" :http-request="doUpload" accept="image/*">
-              <el-button :loading="uploading">选择图片</el-button>
+              <el-button :loading="uploading" :disabled="uploading">选择图片</el-button>
             </el-upload>
             <span class="muted">png / jpg / webp，≤ 5 MB</span>
           </div>
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submit">保存</el-button>
+        <el-button :disabled="submitting" @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" :disabled="submitting" @click="submit">保存</el-button>
       </template>
     </el-dialog>
   </section>
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Search } from '@element-plus/icons-vue'
 import {
@@ -188,6 +207,13 @@ const query = reactive({ page: 1, page_size: 10, keyword: '', district: '', stat
 const dialogVisible = ref(false)
 const submitting = ref(false)
 const uploading = ref(false)
+// 行内操作防连点：同一时间只允许一个上下架/排序/删除请求在跑
+const togglingId = ref(null)
+const sortingId = ref(null)
+const deletingId = ref(null)
+const rowBusy = computed(
+  () => togglingId.value !== null || sortingId.value !== null || deletingId.value !== null
+)
 const editing = ref(null)
 const formRef = ref(null)
 const form = reactive(emptyForm())
@@ -277,28 +303,41 @@ async function submit() {
 }
 
 async function toggleStatus(row) {
+  if (rowBusy.value) return
+  togglingId.value = row.id
   const next = row.status === 1 ? 0 : 1
-  await patchSpotStatus(row.id, next)
-  ElMessage.success(next === 1 ? '已上架' : '已下架')
-  await reload()
+  try {
+    await patchSpotStatus(row.id, next)
+    ElMessage.success(next === 1 ? '已上架' : '已下架')
+    await reload()
+  } catch {
+    // 失败提示已由 request.js 统一处理
+  } finally {
+    togglingId.value = null
+  }
 }
 
 async function editSort(row) {
+  if (rowBusy.value) return
   try {
     const { value } = await ElMessageBox.prompt('排序值越小越靠前，可为负数', `修改「${row.name}」排序`, {
       inputValue: String(row.sort_order),
       inputPattern: /^-?\d+$/,
       inputErrorMessage: '请输入整数'
     })
+    sortingId.value = row.id
     await patchSpotSort(row.id, Number(value))
     ElMessage.success('排序已更新')
     await reload()
   } catch {
     // 取消或校验失败都不处理
+  } finally {
+    sortingId.value = null
   }
 }
 
 async function remove(row) {
+  if (rowBusy.value) return
   try {
     await ElMessageBox.confirm(`确认删除「${row.name}」？有关联讲解词/收藏/打卡时后端会拒绝。`, '删除点位', {
       type: 'warning'
@@ -306,6 +345,7 @@ async function remove(row) {
   } catch {
     return
   }
+  deletingId.value = row.id
   try {
     await deleteSpot(row.id)
     ElMessage.success('已删除')
@@ -316,6 +356,8 @@ async function remove(row) {
       const detail = [`讲解词 ${error.data.guides}`, `收藏 ${error.data.favorites}`, `打卡 ${error.data.checkins}`, `问答 ${error.data.chat_logs}`]
       ElMessageBox.alert(detail.join(' / '), '仍有关联数据，不能删除', { type: 'warning' })
     }
+  } finally {
+    deletingId.value = null
   }
 }
 
