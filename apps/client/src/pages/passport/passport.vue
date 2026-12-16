@@ -23,7 +23,7 @@
 
     <view class="stats">
       <view class="stat">
-        <text class="stat__num">{{ checkins.length }}</text>
+        <text class="stat__num">{{ stampedCount }}</text>
         <text class="stat__label">已盖章</text>
       </view>
       <view class="stat">
@@ -76,30 +76,37 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { fetchFavorites, fetchMe, fetchMyCheckins, updateMe } from '../../api/index.js'
+import { fetchFavorites, fetchMe, fetchMyCheckins, fetchSpots, updateMe } from '../../api/index.js'
 
 const me = reactive({ nickname: '', device_id: '', create_time: '' })
 const checkins = ref([])
 const favorites = ref([])
+const totalSpots = ref(0)
 const state = ref('loading')
 const errorText = ref('')
 
-// 三条路线共 10 个点位，先按 10 算通关目标；加点位时同步改这里
-const TOTAL_SPOTS = 10
-const progress = computed(() => Math.min(100, Math.round((checkins.value.length / TOTAL_SPOTS) * 100)))
+// 通关按「去重点位」算：同一点位重复盖章不重复计入进度
+const stampedCount = computed(() => new Set(checkins.value.map((item) => item.spot_id)).size)
+// 目标点位数取自接口（当前上架点位数），不再写死 10，后台新增点位后自动同步
+const progress = computed(() => {
+  if (!totalSpots.value) return 0
+  return Math.min(100, Math.round((stampedCount.value / totalSpots.value) * 100))
+})
 
 async function load() {
   state.value = 'loading'
   errorText.value = ''
   try {
-    const [profile, mine, favs] = await Promise.all([
+    const [profile, mine, favs, spots] = await Promise.all([
       fetchMe({ showError: false }),
       fetchMyCheckins({ page_size: 50 }, { showError: false }),
-      fetchFavorites({ showError: false })
+      fetchFavorites({ showError: false }),
+      fetchSpots({ page_size: 1 }, { showError: false })
     ])
     Object.assign(me, profile)
     checkins.value = mine.list
     favorites.value = favs.list
+    totalSpots.value = spots.total || 0
     state.value = 'ready'
   } catch (error) {
     // 失败用页内错误态 + 重试，不弹重复 toast

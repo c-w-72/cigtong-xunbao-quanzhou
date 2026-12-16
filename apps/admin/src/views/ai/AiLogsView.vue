@@ -104,7 +104,13 @@
         <p class="qa__answer">{{ detail.answer || '（模型未返回内容）' }}</p>
       </div>
       <template #footer>
-        <el-button type="danger" plain :loading="detailBusy" :disabled="detailBusy" @click="markFromDetail(true)">标差评</el-button>
+        <el-button
+          :type="detail?.is_bad ? 'success' : 'danger'"
+          plain
+          :loading="detailBusy"
+          :disabled="detailBusy"
+          @click="markFromDetail(!detail?.is_bad)"
+        >{{ detail?.is_bad ? '取消差评' : '标差评' }}</el-button>
         <el-button @click="detailVisible = false">关闭</el-button>
       </template>
     </el-dialog>
@@ -182,11 +188,12 @@ async function toggleBad(row) {
 }
 
 async function markFromDetail(isBad) {
-  if (detailBusy.value) return
+  if (detailBusy.value || !detail.value) return
   detailBusy.value = true
   try {
     await markAiLogBad(detail.value.id, isBad)
-    ElMessage.success('已标差评')
+    detail.value.is_bad = isBad ? 1 : 0
+    ElMessage.success(isBad ? '已标差评' : '已取消差评')
     detailVisible.value = false
     await reload()
   } catch {

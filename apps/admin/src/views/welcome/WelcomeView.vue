@@ -99,7 +99,13 @@
           <h2>最近 AI 问答</h2>
           <router-link to="/ai-logs">全部 →</router-link>
         </header>
-        <el-table :data="recentAiLogs" size="small" v-loading="loading">
+        <el-table
+          :data="recentAiLogs"
+          size="small"
+          v-loading="loading"
+          class="table--clickable"
+          @row-click="openAiDetail"
+        >
           <el-table-column prop="question" label="问题" min-width="180" show-overflow-tooltip />
           <el-table-column label="点位" width="120">
             <template #default="{ row }">{{ row.spot_name || '库外提问' }}</template>
@@ -115,6 +121,34 @@
       </section>
     </div>
 
+    <el-dialog v-model="detailVisible" title="问答详情" width="680px">
+      <el-descriptions v-if="detail" :column="2" border size="small">
+        <el-descriptions-item label="记录 ID">{{ detail.id }}</el-descriptions-item>
+        <el-descriptions-item label="点位">{{ detail.spot_name || '库外提问' }}</el-descriptions-item>
+        <el-descriptions-item label="provider">{{ detail.provider }}</el-descriptions-item>
+        <el-descriptions-item label="model">{{ detail.model }}</el-descriptions-item>
+        <el-descriptions-item label="差评">
+          <el-tag v-if="detail.is_bad" type="danger" size="small">差评</el-tag>
+          <span v-else class="muted">未标</span>
+        </el-descriptions-item>
+        <el-descriptions-item label="错误摘要">{{ detail.error_msg || '无' }}</el-descriptions-item>
+        <el-descriptions-item label="提问" :span="2">{{ detail.question }}</el-descriptions-item>
+        <el-descriptions-item label="回答" :span="2">
+          <span class="answer-text">{{ detail.answer || '（模型未返回内容）' }}</span>
+        </el-descriptions-item>
+      </el-descriptions>
+      <template #footer>
+        <el-button
+          :type="detail?.is_bad ? 'success' : 'danger'"
+          plain
+          :loading="detailBusy"
+          :disabled="detailBusy"
+          @click="toggleDetailBad(!detail?.is_bad)"
+        >{{ detail?.is_bad ? '取消差评' : '标差评' }}</el-button>
+        <el-button :disabled="detailBusy" @click="detailVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
+
     <p class="footnote">
       口径：统计全部来自现有 7 张表，不新增表；趋势按东八区自然日聚合；设备号在管理端只展示脱敏值。
     </p>
@@ -123,7 +157,8 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { fetchDashboard, fetchHealth } from '../../api'
+import { ElMessage } from 'element-plus'
+import { fetchAiLog, fetchDashboard, fetchHealth, markAiLogBad } from '../../api'
 
 const loading = ref(false)
 const error = ref('')
@@ -147,6 +182,9 @@ const maxTrend = computed(() => Math.max(1, ...trend.value.map((item) => item.co
 const topSpots = computed(() => data.value.top_spots || [])
 const recentCheckins = computed(() => data.value.recent_checkins || [])
 const recentAiLogs = computed(() => data.value.recent_ai_logs || [])
+const detailVisible = ref(false)
+const detail = ref(null)
+const detailBusy = ref(false)
 
 /** 柱子高度：至少 4%，避免 0 次时完全看不见。 */
 function barHeight(count) {
@@ -167,6 +205,34 @@ async function load() {
     error.value = err?.message || '工作台数据加载失败，请确认后端已启动'
   } finally {
     loading.value = false
+  }
+}
+
+async function openAiDetail(row) {
+  if (detailBusy.value) return
+  detailBusy.value = true
+  try {
+    detail.value = await fetchAiLog(row.id)
+    detailVisible.value = true
+  } catch {
+    // 失败提示已由 request.js 统一处理
+  } finally {
+    detailBusy.value = false
+  }
+}
+
+async function toggleDetailBad(isBad) {
+  if (detailBusy.value || !detail.value) return
+  detailBusy.value = true
+  try {
+    await markAiLogBad(detail.value.id, isBad)
+    detail.value.is_bad = isBad ? 1 : 0
+    ElMessage.success(isBad ? '已标差评' : '已取消差评')
+    await load()
+  } catch {
+    // 失败提示已由 request.js 统一处理
+  } finally {
+    detailBusy.value = false
   }
 }
 
@@ -421,6 +487,15 @@ h1 {
 .empty {
   color: var(--color-muted);
   font-size: 13px;
+}
+
+.table--clickable :deep(.el-table__row) {
+  cursor: pointer;
+}
+
+.answer-text {
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .muted {

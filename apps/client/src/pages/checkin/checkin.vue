@@ -104,7 +104,9 @@ async function loadHistory() {
 function locate() {
   locating.value = true
   uni.getLocation({
-    type: 'gcj02',
+    // 库内点位坐标与 CSV 均为 WGS84；这里也按 WGS84 取，避免 GCJ02 偏移把 500 米半径算歪
+    // （若某个端只返回 GCJ02，应先转换为 WGS84 再提交，后端只认 WGS84）
+    type: 'wgs84',
     success(res) {
       lat.value = String(res.latitude.toFixed(6))
       lng.value = String(res.longitude.toFixed(6))
