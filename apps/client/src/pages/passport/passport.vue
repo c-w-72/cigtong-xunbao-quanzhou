@@ -6,6 +6,12 @@
 -->
 <template>
   <view class="page">
+    <view v-if="state === 'loading'" class="tip">加载中…</view>
+    <view v-else-if="state === 'error'" class="tip tip--error">
+      <text>{{ errorText }}</text>
+      <text class="tip__retry" @click="load">重试</text>
+    </view>
+    <template v-else>
     <view class="profile">
       <view class="profile__avatar">{{ (me.nickname || '研').slice(0, 1) }}</view>
       <view class="profile__info">
@@ -63,6 +69,7 @@
     <view class="footer">
       <text class="footer__text">带着护照走完三条路线，就是一份属于你的泉州世遗研学记录。</text>
     </view>
+    </template>
   </view>
 </template>
 
@@ -74,23 +81,30 @@ import { fetchFavorites, fetchMe, fetchMyCheckins, updateMe } from '../../api/in
 const me = reactive({ nickname: '', device_id: '', create_time: '' })
 const checkins = ref([])
 const favorites = ref([])
+const state = ref('loading')
+const errorText = ref('')
 
 // 三条路线共 10 个点位，先按 10 算通关目标；加点位时同步改这里
 const TOTAL_SPOTS = 10
 const progress = computed(() => Math.min(100, Math.round((checkins.value.length / TOTAL_SPOTS) * 100)))
 
 async function load() {
+  state.value = 'loading'
+  errorText.value = ''
   try {
     const [profile, mine, favs] = await Promise.all([
-      fetchMe(),
-      fetchMyCheckins({ page_size: 50 }),
-      fetchFavorites()
+      fetchMe({ showError: false }),
+      fetchMyCheckins({ page_size: 50 }, { showError: false }),
+      fetchFavorites({ showError: false })
     ])
     Object.assign(me, profile)
     checkins.value = mine.list
     favorites.value = favs.list
-  } catch {
-    // 错误提示由 request.js 统一 toast
+    state.value = 'ready'
+  } catch (error) {
+    // 失败用页内错误态 + 重试，不弹重复 toast
+    state.value = 'error'
+    errorText.value = error?.message || '护照加载失败'
   }
 }
 
@@ -131,6 +145,26 @@ onShow(load)
   padding: 24px 18px 40px;
   box-sizing: border-box;
   background: #f7f3ea;
+}
+
+.tip {
+  padding: 18px;
+  background: #fff;
+  border-radius: 14px;
+  color: #4b5563;
+  font-size: 14px;
+}
+
+.tip--error {
+  display: flex;
+  justify-content: space-between;
+  border: 1px solid #f3b5ad;
+  background: #fff5f4;
+}
+
+.tip__retry {
+  color: #e76f51;
+  font-weight: 700;
 }
 
 .profile {

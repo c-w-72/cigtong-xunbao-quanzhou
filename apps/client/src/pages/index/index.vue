@@ -96,14 +96,21 @@ const errorText = ref('')
 const nickname = ref('研学同学')
 const checkinCount = ref(0)
 
+// 递增请求序号：快速切换/重复触发时，晚到的旧响应直接丢弃，避免覆盖新结果
+let reqSeq = 0
+
 async function load() {
+  const current = ++reqSeq
   state.value = 'loading'
   errorText.value = ''
   try {
-    const data = await fetchSpots({ page_size: 50 })
+    // showError:false —— 失败交给页内错误态，不额外弹 toast
+    const data = await fetchSpots({ page_size: 50 }, { showError: false })
+    if (current !== reqSeq) return
     spots.value = data.list
     state.value = 'ok'
   } catch (error) {
+    if (current !== reqSeq) return
     state.value = 'error'
     errorText.value = error?.message || '加载失败，请检查网络'
   }

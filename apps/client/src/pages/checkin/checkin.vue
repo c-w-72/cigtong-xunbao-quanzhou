@@ -10,7 +10,11 @@
 -->
 <template>
   <view class="page">
-    <view v-if="state === 'error'" class="tip tip--error">{{ errorText }}</view>
+    <view v-if="state === 'loading'" class="tip">加载中…</view>
+    <view v-else-if="state === 'error'" class="tip tip--error">
+      <text>{{ errorText }}</text>
+      <text class="tip__retry" @click="load">重试</text>
+    </view>
 
     <view v-else-if="spot.id" class="card">
       <image class="card__cover" :src="spot.image" mode="aspectFill" />
@@ -68,18 +72,20 @@ const lng = ref('')
 const radius = ref(500)
 const locating = ref(false)
 const submitting = ref(false)
-const state = ref('ok')
+const state = ref('loading')
 const errorText = ref('')
 const result = ref(null)
 const history = ref([])
 
 async function load() {
+  state.value = 'loading'
   try {
-    const data = await fetchSpotDetail(spotId.value)
+    const data = await fetchSpotDetail(spotId.value, { showError: false })
     spot.value = data
     lat.value = String(data.lat)
     lng.value = String(data.lng)
     uni.setNavigationBarTitle({ title: `盖章 · ${data.name}` })
+    state.value = 'ok'
   } catch (error) {
     state.value = 'error'
     errorText.value = error?.message || '点位加载失败'
@@ -331,7 +337,14 @@ onLoad((query) => {
 }
 
 .tip--error {
+  display: flex;
+  justify-content: space-between;
   border: 1px solid #f3b5ad;
   background: #fff5f4;
+}
+
+.tip__retry {
+  color: #e76f51;
+  font-weight: 700;
 }
 </style>

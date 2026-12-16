@@ -9,14 +9,14 @@ import { get, post, put, del } from '../utils/request'
 
 // ---------- 点位 ----------
 
-/** 上架点位分页。@param {{page?:number,page_size?:number,keyword?:string,district?:string,category?:string,recommend?:0|1}} params */
-export function fetchSpots(params = {}) {
-  return get('/spots', { page: 1, page_size: 50, ...params })
+/** 上架点位分页。options 透传给 request（列表页用 showError:false 交给页内错误态）。 */
+export function fetchSpots(params = {}, options = {}) {
+  return get('/spots', { page: 1, page_size: 50, ...params }, options)
 }
 
 /** 点位详情（含 guides 与 is_favorite）。@param {number} id */
-export function fetchSpotDetail(id) {
-  return get(`/spots/${id}`)
+export function fetchSpotDetail(id, options = {}) {
+  return get(`/spots/${id}`, null, options)
 }
 
 /** 某点位的讲解词分页。@param {number} id */
@@ -26,8 +26,8 @@ export function fetchSpotGuides(id, params = {}) {
 
 // ---------- 收藏 ----------
 
-export function fetchFavorites() {
-  return get('/favorites')
+export function fetchFavorites(options = {}) {
+  return get('/favorites', null, options)
 }
 
 export function addFavorite(spotId) {
@@ -45,14 +45,14 @@ export function createCheckin(payload) {
   return post('/checkins', payload, { showError: false })
 }
 
-export function fetchMyCheckins(params = {}) {
-  return get('/checkins/mine', { page: 1, page_size: 50, ...params })
+export function fetchMyCheckins(params = {}, options = {}) {
+  return get('/checkins/mine', { page: 1, page_size: 50, ...params }, options)
 }
 
 // ---------- 个人资料 ----------
 
-export function fetchMe() {
-  return get('/me')
+export function fetchMe(options = {}) {
+  return get('/me', null, options)
 }
 
 export function updateMe(payload) {

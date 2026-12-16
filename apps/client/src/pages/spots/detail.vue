@@ -61,7 +61,7 @@
 
 <script setup>
 import { ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import { addFavorite, fetchSpotDetail, removeFavorite } from '../../api/index.js'
 import { findRouteBySpot } from '../../config/routes.js'
 
@@ -76,7 +76,8 @@ const errorText = ref('')
 async function load() {
   state.value = 'loading'
   try {
-    const data = await fetchSpotDetail(spotId.value)
+    // 失败交给页内错误态展示，避免与错误卡片重复 toast
+    const data = await fetchSpotDetail(spotId.value, { showError: false })
     spot.value = data
     guides.value = data.guides || []
     favorite.value = Boolean(data.is_favorite)
@@ -117,6 +118,16 @@ function goAi() {
 onLoad((query) => {
   spotId.value = Number(query?.id || 0)
   load()
+})
+
+// 首次显示由 onLoad 触发；从盖章/AI 等子页返回时再刷新一次收藏态
+let shownOnce = false
+onShow(() => {
+  if (!shownOnce) {
+    shownOnce = true
+    return
+  }
+  if (spotId.value) load()
 })
 </script>
 
