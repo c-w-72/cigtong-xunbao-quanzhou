@@ -2,13 +2,14 @@
 
 已经配好三端框架、数据库连接、7 张核心表迁移、管理员登录与请求封装；**业务接口、页面和 CSV 导入由你完成**。
 
-> **本项目已实现（软件2501班 第 4 组）**：在脚手架之上完成了 36 条接口、教师端 5 页与学生端 5 页、
+> **本项目已实现（软件2501班 第 4 组）**：在脚手架之上完成了 36 条必做接口 + 1 条工作台接口、教师端 5 页与学生端 5 页（另加教师工作台）、
 > 上传四道关、GPS 盖章、CSV 导出与 AI 小导游 SSE，主题为「刺桐寻宝 · 泉州世遗研学」。
 > - 云端仓库：https://github.com/c-w-72/cigtong-xunbao-quanzhou （分支 `main`，标签 `v0.5`）
 > - 本机启动顺序：见 `LOCAL_SETUP.md`
 > - 交付手册（八节已填）：`docs/04-交付手册.md`；答辩 PPT 大纲：`docs/05-答辩PPT大纲.md`
 > - 验收证据：`docs/附件/验收证据表.md`；初始 ER 图：`docs/附件/er-initial.jpg`
 > - 端到端验收脚本：`.venv\Scripts\python.exe scripts/acceptance_check.py`
+> - 演示数据：课程预置 10 个点位 / 12 条讲解词（`data/*.csv`）+ 6 个扩展世遗点（`scripts/seed_extra_spots.py`，幂等追加）
 
 ## 0. 环境安装
 

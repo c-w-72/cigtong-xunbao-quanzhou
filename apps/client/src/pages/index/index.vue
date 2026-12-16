@@ -118,9 +118,13 @@ async function load() {
 
 async function loadProfile() {
   try {
-    const [me, mine] = await Promise.all([fetchMe(), fetchMyCheckins({ page_size: 1 })])
+    const [me, mine] = await Promise.all([
+      fetchMe({ showError: false }),
+      fetchMyCheckins({ page_size: 50 }, { showError: false })
+    ])
     nickname.value = me.nickname || '研学同学'
-    checkinCount.value = mine.total || 0
+    // 「已盖章」按去重点位计，和护照页口径一致；重复盖章不重复计数
+    checkinCount.value = new Set((mine.list || []).map((item) => item.spot_id)).size
   } catch {
     // 资料失败不影响首页主体，静默处理
   }

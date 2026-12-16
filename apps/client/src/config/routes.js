@@ -45,16 +45,38 @@ export const ROUTES = [
 ]
 
 /**
+ * 未编入三条主题路线的点位，统一收进「更多研学点」分组（例如后台新加的点位/扩展世遗点）。
+ * 只在确有剩余点位时才展示，避免空分组。
+ */
+export const MORE_ROUTE = {
+  id: 'more',
+  title: '更多研学点',
+  subtitle: '还没编入主题线路的世遗点，可自由安排',
+  color: '#5B4A3F',
+  accent: '#B08968',
+  keywords: ['世遗'],
+  mission: '从这些点位里选一站，去现场找到它的故事并盖下印章',
+  tips: '这些点位暂未编入三条主题线，去之前先查开放时间'
+}
+
+/**
  * 按路线把点位分好组，供首页渲染。
  * @param {Array<{id:number,name:string}>} spots 已上架点位列表
  * @returns {Array} 每条路线带 spots 数组（只保留实际存在的点位）
  */
 export function groupSpotsByRoute(spots) {
   const byName = new Map(spots.map((spot) => [spot.name, spot]))
-  return ROUTES.map((route) => ({
-    ...route,
-    spots: route.spotNames.map((name) => byName.get(name)).filter(Boolean)
-  }))
+  const usedIds = new Set()
+  const grouped = ROUTES.map((route) => {
+    const routeSpots = route.spotNames.map((name) => byName.get(name)).filter(Boolean)
+    routeSpots.forEach((spot) => usedIds.add(spot.id))
+    return { ...route, spots: routeSpots }
+  })
+  const rest = spots.filter((spot) => !usedIds.has(spot.id))
+  if (rest.length) {
+    grouped.push({ ...MORE_ROUTE, spots: rest })
+  }
+  return grouped
 }
 
 /**

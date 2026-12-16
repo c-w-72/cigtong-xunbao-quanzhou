@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0B3C5D"/>
+      <stop offset="58%" stop-color="#12546F"/>
+      <stop offset="100%" stop-color="#2A9D8F"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg)"/>
+  <g opacity=".2" stroke="#F7F3EA" fill="none" stroke-width="2">
+    <path d="M0 418 Q100 390 200 418 T400 418 T600 418 T800 418"/>
+    <path d="M0 444 Q100 416 200 444 T400 444 T600 444 T800 444"/>
+  </g>
+  <path d="M100 300 Q400 280 700 300" fill="none" stroke="#F7F3EA" stroke-width="16" opacity=".95"/>
+  <g fill="#F7F3EA" opacity=".85">
+    <rect x="130" y="304" width="16" height="60"/>
+    <rect x="190" y="301" width="16" height="63"/>
+    <rect x="250" y="297" width="16" height="67"/>
+    <rect x="310" y="294" width="16" height="70"/>
+    <rect x="370" y="292" width="16" height="72"/>
+    <rect x="430" y="292" width="16" height="72"/>
+    <rect x="490" y="294" width="16" height="70"/>
+    <rect x="550" y="297" width="16" height="67"/>
+    <rect x="610" y="301" width="16" height="63"/>
+    <rect x="670" y="304" width="16" height="60"/>
+  </g>
+  <g fill="#E76F51">
+    <rect x="146" y="300" width="38" height="6"/>
+    <rect x="266" y="293" width="38" height="6"/>
+    <rect x="446" y="288" width="38" height="6"/>
+    <rect x="626" y="297" width="38" height="6"/>
+  </g>
+  <text x="60" y="76" fill="#F7F3EA" font-size="20" opacity=".7" font-family="Microsoft YaHei, sans-serif">刺桐寻宝 · 泉州</text>
+  <text x="60" y="430" fill="#F7F3EA" font-size="42" font-weight="700" font-family="Microsoft YaHei, sans-serif">安平桥</text>
+  <text x="62" y="466" fill="#F7F3EA" font-size="19" opacity=".75" font-family="Microsoft YaHei, sans-serif">五里长桥 · 海丝交通</text>
+</svg>

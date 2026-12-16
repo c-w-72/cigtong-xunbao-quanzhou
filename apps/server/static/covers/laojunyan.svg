@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#23384A"/>
+      <stop offset="55%" stop-color="#3F5E6B"/>
+      <stop offset="100%" stop-color="#7FA39A"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg)"/>
+  <path d="M60 400 Q180 280 300 330 Q400 210 500 300 Q620 240 740 400 Z" fill="#F7F3EA" opacity=".2"/>
+  <circle cx="400" cy="225" r="52" fill="#F7F3EA" opacity=".92"/>
+  <path d="M320 340 Q400 258 480 340 L505 392 H295 Z" fill="#F7F3EA" opacity=".92"/>
+  <path d="M360 300 Q400 340 440 300" fill="none" stroke="#3F5E6B" stroke-width="6"/>
+  <g stroke="#F7F3EA" stroke-width="3" opacity=".55">
+    <path d="M90 420 Q200 395 310 420 T530 420 T750 420"/>
+    <path d="M90 444 Q200 419 310 444 T530 444 T750 444"/>
+  </g>
+  <text x="60" y="76" fill="#F7F3EA" font-size="20" opacity=".7" font-family="Microsoft YaHei, sans-serif">刺桐寻宝 · 泉州</text>
+  <text x="60" y="430" fill="#F7F3EA" font-size="42" font-weight="700" font-family="Microsoft YaHei, sans-serif">老君岩造像</text>
+  <text x="62" y="466" fill="#F7F3EA" font-size="19" opacity=".75" font-family="Microsoft YaHei, sans-serif">宋代道教石雕</text>
+</svg>

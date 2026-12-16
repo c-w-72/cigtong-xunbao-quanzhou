@@ -149,21 +149,32 @@ def case_health() -> None:
 
 
 def case_import_idempotent() -> None:
-    """连跑两次导入脚本，用接口总数验证幂等。"""
+    """连跑两次导入脚本，用接口总数验证幂等。
+
+    库里除课程预置的 10 个点位外还有演示扩展点位（seed_extra_spots.py），
+    所以这里判「导入前后总数不变且不少于 10」，而不是写死等于 10。
+    """
     python = sys.executable
     script = ROOT / "apps" / "server" / "scripts" / "import_csv.py"
+    _, before_payload, _ = call("GET", "/spots?page_size=1")
+    before_total = as_json(before_payload).get("data", {}).get("total", 0)
     first = subprocess.run([python, str(script)], capture_output=True, text=True, encoding="utf-8")
     second = subprocess.run([python, str(script)], capture_output=True, text=True, encoding="utf-8")
 
     status, payload, _ = call("GET", "/spots", )
     total = as_json(payload).get("data", {}).get("total")
-    ok = first.returncode == 0 and second.returncode == 0 and total == 10
+    ok = (
+        first.returncode == 0
+        and second.returncode == 0
+        and before_total >= 10
+        and total == before_total
+    )
     record(
         2,
         "导入",
         "连续跑两次 import_csv.py",
-        "10/12 不变",
-        f"两次退出码 {first.returncode}/{second.returncode}；spots={total}",
+        "导入前后公开点位总数不变（≥10）",
+        f"两次退出码 {first.returncode}/{second.returncode}；before={before_total} after={total}",
         ok,
     )
 

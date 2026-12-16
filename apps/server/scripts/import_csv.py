@@ -6,7 +6,7 @@
 约束：
 - 景点按 name 判重；讲解词没有唯一键，按 (spot_id, title) 显式判重。
 - 整个导入在一个事务里，任何一行失败整批回滚。
-- 连续执行两次，scenic_spot 仍为 10、guide_text 仍为 12。
+- 连续执行两次，CSV 的 10 个点位 / 12 条讲解词不重复插入（库里若有演示扩展点位，总数会更大）。
 """
 
 from __future__ import annotations

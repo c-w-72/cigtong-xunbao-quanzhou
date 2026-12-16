@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2C2A45"/>
+      <stop offset="55%" stop-color="#4E4A74"/>
+      <stop offset="100%" stop-color="#8D86B0"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg)"/>
+  <rect x="225" y="240" width="32" height="150" fill="#F7F3EA" opacity=".85"/>
+  <rect x="543" y="240" width="32" height="150" fill="#F7F3EA" opacity=".85"/>
+  <path d="M300 330 Q300 190 400 190 Q500 190 500 330 Z" fill="#F7F3EA" opacity=".92"/>
+  <rect x="280" y="330" width="240" height="72" fill="#F7F3EA" opacity=".88"/>
+  <path d="M370 402 L370 360 A30 30 0 0 1 430 360 L430 402 Z" fill="#4E4A74"/>
+  <g fill="#F7F3EA" opacity=".6">
+    <circle cx="140" cy="170" r="4"/><circle cx="660" cy="150" r="4"/>
+    <circle cx="210" cy="110" r="3"/><circle cx="600" cy="100" r="3"/>
+  </g>
+  <text x="60" y="76" fill="#F7F3EA" font-size="20" opacity=".7" font-family="Microsoft YaHei, sans-serif">刺桐寻宝 · 泉州</text>
+  <text x="60" y="430" fill="#F7F3EA" font-size="42" font-weight="700" font-family="Microsoft YaHei, sans-serif">伊斯兰教圣墓</text>
+  <text x="62" y="466" fill="#F7F3EA" font-size="19" opacity=".75" font-family="Microsoft YaHei, sans-serif">灵山圣墓</text>
+</svg>

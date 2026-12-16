@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#463A2E"/>
+      <stop offset="55%" stop-color="#7C6650"/>
+      <stop offset="100%" stop-color="#B9A184"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg)"/>
+  <rect x="150" y="255" width="500" height="115" fill="#F7F3EA" opacity=".9"/>
+  <g fill="#F7F3EA" opacity=".9">
+    <rect x="170" y="232" width="42" height="24"/>
+    <rect x="238" y="232" width="42" height="24"/>
+    <rect x="306" y="232" width="42" height="24"/>
+    <rect x="452" y="232" width="42" height="24"/>
+    <rect x="520" y="232" width="42" height="24"/>
+    <rect x="588" y="232" width="42" height="24"/>
+  </g>
+  <path d="M335 370 L335 320 A65 65 0 0 1 465 320 L465 370 Z" fill="#463A2E"/>
+  <g stroke="#B9A184" stroke-width="2" opacity=".7">
+    <path d="M150 290 H650"/><path d="M150 330 H650"/>
+    <path d="M280 255 V370"/><path d="M520 255 V370"/>
+  </g>
+  <text x="60" y="76" fill="#F7F3EA" font-size="20" opacity=".7" font-family="Microsoft YaHei, sans-serif">刺桐寻宝 · 泉州</text>
+  <text x="60" y="430" fill="#F7F3EA" font-size="42" font-weight="700" font-family="Microsoft YaHei, sans-serif">德济门遗址</text>
+  <text x="62" y="466" fill="#F7F3EA" font-size="19" opacity=".75" font-family="Microsoft YaHei, sans-serif">泉州古城南门</text>
+</svg>
