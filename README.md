@@ -9,6 +9,7 @@
 > - 交付手册（八节已填）：`docs/04-交付手册.md`；答辩 PPT 大纲：`docs/05-答辩PPT大纲.md`
 > - 作业需求清单：`docs/06-作业需求清单.md`（Word/PDF 在 `docs/附件/`）
 > - 项目说明书：`docs/07-项目说明书.md`（Word/PDF 在 `docs/附件/`，含架构图、ER 图与界面截图）
+> - 产品需求说明书（PRD）：`docs/08-产品需求说明书.md`（Word/PDF 在 `docs/附件/`，11 页）
 > - 验收证据：`docs/附件/验收证据表.md`；初始 ER 图：`docs/附件/er-initial.jpg`
 > - 端到端验收脚本：`.venv\Scripts\python.exe scripts/acceptance_check.py`
 > - 演示数据：课程预置 10 个点位 / 12 条讲解词（`data/*.csv`）+ 6 个扩展世遗点（`scripts/seed_extra_spots.py`，幂等追加）
