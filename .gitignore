@@ -35,3 +35,5 @@ coverage.xml
 .env.local
 .env.*.local
 
+# 本地自签名 HTTPS 证书（make_lan_cert.py 生成，含私钥，绝不提交）
+certs/

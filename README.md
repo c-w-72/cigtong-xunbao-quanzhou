@@ -11,6 +11,9 @@
 > - 验收证据：`docs/附件/验收证据表.md`；初始 ER 图：`docs/附件/er-initial.jpg`
 > - 端到端验收脚本：`.venv\Scripts\python.exe scripts/acceptance_check.py`
 > - 演示数据：课程预置 10 个点位 / 12 条讲解词（`data/*.csv`）+ 6 个扩展世遗点（`scripts/seed_extra_spots.py`，幂等追加）
+> - AI 增强：TTS 朗读 / ASR 语音提问（科大讯飞；在 `apps/server/.env` 填 `XF_APP_ID`、`XF_API_KEY`、`XF_API_SECRET`）
+> - AR 实景：`apps/server/static/ar/index.html`（识别卡 `docs/附件/AR识别卡.pdf` 可打印；真机需 HTTPS：
+>   `.venv\Scripts\python.exe scripts/make_lan_cert.py` 生成证书，再带 `HTTPS_KEY`/`HTTPS_CERT` 环境变量启动 `npm run dev:client`）
 
 ## 0. 环境安装
 

@@ -62,6 +62,17 @@ class Settings:
     ai_api_url: str
     ai_api_key: str
     ai_model: str
+    # 科大讯飞语音能力（TTS 合成 / ASR 听写）：同样只在服务端读取
+    xf_app_id: str
+    xf_api_key: str
+    xf_api_secret: str
+    xf_tts_api_key: str
+    xf_tts_api_secret: str
+    xf_asr_api_key: str
+    xf_asr_api_secret: str
+    xf_tts_vcn: str
+    xf_tts_url: str
+    xf_asr_url: str
 
     @property
     def is_production(self) -> bool:
@@ -103,6 +114,17 @@ class Settings:
             ai_api_url=os.getenv("AI_API_URL", "").strip(),
             ai_api_key=os.getenv("AI_API_KEY", "").strip(),
             ai_model=os.getenv("AI_MODEL", "").strip(),
+            # 讯飞：APPID 必填；APIKey/APISecret 可按应用共用，也可按服务分别覆盖
+            xf_app_id=os.getenv("XF_APP_ID", "").strip(),
+            xf_api_key=os.getenv("XF_API_KEY", "").strip(),
+            xf_api_secret=os.getenv("XF_API_SECRET", "").strip(),
+            xf_tts_api_key=os.getenv("XF_TTS_API_KEY", "").strip(),
+            xf_tts_api_secret=os.getenv("XF_TTS_API_SECRET", "").strip(),
+            xf_asr_api_key=os.getenv("XF_ASR_API_KEY", "").strip(),
+            xf_asr_api_secret=os.getenv("XF_ASR_API_SECRET", "").strip(),
+            xf_tts_vcn=os.getenv("XF_TTS_VCN", "xiaoyan").strip() or "xiaoyan",
+            xf_tts_url=os.getenv("XF_TTS_URL", "wss://tts-api.xfyun.cn/v2/tts").strip(),
+            xf_asr_url=os.getenv("XF_ASR_URL", "wss://iat-api.xfyun.cn/v2/iat").strip(),
         )
         # 默认密钥只能用于本地；生产环境继续用会在启动阶段直接失败，而不是带着风险运行
         if settings.is_production and settings.jwt_secret.startswith(("dev-only", "change_me")):

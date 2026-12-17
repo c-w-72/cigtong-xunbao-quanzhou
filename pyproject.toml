@@ -10,11 +10,14 @@ dependencies = [
   "cryptography>=42,<51",
   "pyjwt>=2.8,<3",
   "python-dotenv>=1.0,<2",
+  "websocket-client>=1.7,<2",
 ]
 
 [dependency-groups]
 dev = [
+  "pillow>=10,<14",
   "pytest>=8.0,<9",
+  "qrcode>=7.4,<9",
   "ruff>=0.6,<1",
 ]
 

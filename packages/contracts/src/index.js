@@ -40,6 +40,9 @@ export const API = {
   // 任务四：AI 小导游与问答记录
   aiWelcome: '/ai/welcome',
   aiChat: '/ai/chat',
+  // 讯飞语音：TTS 朗读与 ASR 语音输入
+  voiceTts: '/tts',
+  voiceAsr: '/asr',
   adminAiLogs: '/admin/ai-logs',
   adminAiLogDetail: (id) => `/admin/ai-logs/${id}`,
   adminAiLogBad: (id) => `/admin/ai-logs/${id}/bad`,

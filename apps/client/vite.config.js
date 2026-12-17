@@ -8,17 +8,25 @@
  * 新增后端静态目录时在这里补一条 proxy，否则 H5 开发时会 404。
  */
 
+import fs from 'node:fs'
 import { defineConfig } from 'vite'
 import uniPlugin from '@dcloudio/vite-plugin-uni'
 
 // 不同安装方式下插件可能导出为函数或 { default }，这里统一取到函数，避免启动时报错。
 const uni = typeof uniPlugin === 'function' ? uniPlugin : uniPlugin.default
+// 真机需要 HTTPS 才能用摄像头/定位/指南针：设置 HTTPS_KEY/HTTPS_CERT 后开发服务器切到 https
+const https =
+  process.env.HTTPS_KEY && process.env.HTTPS_CERT
+    ? { key: fs.readFileSync(process.env.HTTPS_KEY), cert: fs.readFileSync(process.env.HTTPS_CERT) }
+    : undefined
 
 export default defineConfig({
   plugins: [uni()],
   server: {
+    host: '0.0.0.0',
     // 与管理端 5173 错开，两个前端可以同时启动。
     port: 5174,
+    ...(https ? { https } : {}),
     proxy: {
       // 把页面里的相对路径转发到同一个后端，开发时不用处理跨域。
       '/api': { target: 'http://127.0.0.1:5000', changeOrigin: true },

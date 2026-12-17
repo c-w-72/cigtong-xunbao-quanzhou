@@ -1,0 +1,713 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b3c5d" />
+  <title>刺桐寻宝 · AR 实景</title>
+  <style>
+    :root {
+      --navy: #0b3c5d;
+      --teal: #1f7a6e;
+      --gold: #c99a4b;
+      --cream: #f7f3ea;
+      --ink: #374151;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: #07151f; }
+    body {
+      font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+      color: var(--ink);
+      overflow: hidden;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .hidden { display: none !important; }
+    #camera {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      background: radial-gradient(circle at 50% 35%, #123c56, #07151f 70%);
+    }
+    .scrim {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background: linear-gradient(180deg, rgba(4, 18, 28, 0.72) 0%, rgba(4, 18, 28, 0) 22%, rgba(4, 18, 28, 0) 58%, rgba(4, 18, 28, 0.62) 100%);
+    }
+    .topbar {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+    }
+    .back {
+      color: #fff;
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 700;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: rgba(11, 60, 93, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+    }
+    .topbar__title {
+      flex: 1;
+      min-width: 0;
+      color: #fff;
+      font-size: 15px;
+      font-weight: 700;
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .pill {
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      background: rgba(11, 60, 93, 0.55);
+      color: #fff;
+      font-size: 12px;
+      padding: 6px 12px;
+      border-radius: 999px;
+    }
+    .nav-card {
+      position: fixed;
+      z-index: 15;
+      top: calc(62px + env(safe-area-inset-top));
+      left: 12px;
+      right: 12px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 12px;
+      background: rgba(11, 60, 93, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 16px;
+      color: #fff;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+    .compass {
+      width: 56px; height: 56px;
+      flex: none;
+      display: flex; align-items: center; justify-content: center;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      background: rgba(7, 21, 31, 0.35);
+      position: relative;
+    }
+    .compass::before {
+      content: "N";
+      position: absolute;
+      top: 2px; left: 50%; transform: translateX(-50%);
+      font-size: 9px; font-weight: 700; color: rgba(255, 255, 255, 0.7);
+    }
+    .arrow {
+      font-size: 28px;
+      line-height: 1;
+      color: #e9c46a;
+      transition: transform 0.15s linear;
+      transform-origin: 50% 50%;
+    }
+    .nav-card__info { flex: 1; min-width: 0; }
+    .nav-card__title { margin: 0; font-size: 12.5px; font-weight: 700; line-height: 1.4; }
+    .nav-card__sub { margin: 3px 0 0; font-size: 11px; opacity: 0.85; line-height: 1.4; }
+    .nav-card__btn {
+      flex: none;
+      border: none;
+      background: var(--gold);
+      color: #20160a;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 8px 12px;
+      border-radius: 999px;
+    }
+    .nav-card__btn[disabled] { opacity: 0.6; }
+    .scan-frame {
+      position: fixed;
+      z-index: 8;
+      top: 46%; left: 50%;
+      width: min(64vw, 280px);
+      height: min(64vw, 280px);
+      transform: translate(-50%, -50%);
+      border-radius: 22px;
+      pointer-events: none;
+      box-shadow: 0 0 0 999px rgba(4, 18, 28, 0.05);
+      border: 2px solid rgba(255, 255, 255, 0.5);
+      opacity: 0.9;
+    }
+    .scan-frame::before, .scan-frame::after {
+      content: "";
+      position: absolute;
+      width: 34px; height: 34px;
+      border: 4px solid #4fd1c5;
+    }
+    .scan-frame::before { top: -4px; left: -4px; border-right: none; border-bottom: none; border-radius: 14px 0 0 0; }
+    .scan-frame::after { right: -4px; bottom: -4px; border-left: none; border-top: none; border-radius: 0 0 14px 0; }
+    .hint {
+      position: fixed;
+      z-index: 9;
+      left: 50%;
+      bottom: calc(100px + env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      max-width: 84vw;
+      text-align: center;
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: rgba(7, 21, 31, 0.68);
+      color: #f2f6f8;
+      font-size: 12px;
+      line-height: 1.5;
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+    }
+    .camera-btn {
+      position: fixed;
+      z-index: 25;
+      left: 50%;
+      top: 46%;
+      transform: translate(-50%, -50%);
+      border: none;
+      border-radius: 18px;
+      padding: 16px 22px;
+      background: rgba(255, 253, 249, 0.95);
+      color: var(--navy);
+      font-size: 15px;
+      font-weight: 700;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+    }
+    .card {
+      position: fixed;
+      z-index: 30;
+      left: 12px; right: 12px;
+      bottom: calc(12px + env(safe-area-inset-bottom));
+      max-height: 58vh;
+      overflow-y: auto;
+      padding: 18px 16px 16px;
+      background: rgba(255, 253, 249, 0.97);
+      border-radius: 20px;
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.42);
+      animation: rise 0.28s ease-out;
+    }
+    @keyframes rise {
+      from { transform: translateY(30px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .card__close {
+      position: absolute;
+      top: 8px; right: 12px;
+      border: none; background: transparent;
+      font-size: 26px; line-height: 1;
+      color: #9ca3af;
+    }
+    .card__kicker {
+      margin: 0 0 4px;
+      color: var(--teal);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+    }
+    .card__title {
+      margin: 0;
+      color: var(--navy);
+      font-size: 22px;
+      font-weight: 700;
+      font-family: "Songti SC", "STSong", serif;
+    }
+    .card__meta { margin: 6px 0 0; color: #9ca3af; font-size: 12px; }
+    .card__summary { margin: 10px 0 0; color: var(--navy); font-size: 14px; line-height: 1.7; font-weight: 600; }
+    .card__guide {
+      margin: 12px 0 0;
+      padding: 12px;
+      border-radius: 12px;
+      background: #f7f3ea;
+      color: #4b5563;
+      font-size: 13px;
+      line-height: 1.8;
+    }
+    .card__actions { display: flex; gap: 10px; margin-top: 14px; }
+    .btn {
+      flex: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 44px;
+      border-radius: 12px;
+      font-size: 14px;
+      font-weight: 700;
+      text-decoration: none;
+      border: none;
+      cursor: pointer;
+    }
+    .btn--primary { background: var(--navy); color: #fff; }
+    .btn--ghost { background: #eef4f1; color: var(--teal); border: 1px solid #cfe3dc; }
+    .btn[disabled] { opacity: 0.55; }
+    .toast {
+      position: fixed;
+      z-index: 40;
+      left: 50%;
+      top: 34%;
+      transform: translateX(-50%);
+      max-width: 82vw;
+      text-align: center;
+      padding: 11px 16px;
+      border-radius: 12px;
+      background: rgba(11, 60, 93, 0.92);
+      color: #fff;
+      font-size: 13px;
+      line-height: 1.5;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+    }
+  </style>
+</head>
+<body>
+  <video id="camera" playsinline muted autoplay></video>
+  <canvas id="scanCanvas" class="hidden"></canvas>
+  <div class="scrim"></div>
+
+  <header class="topbar">
+    <a class="back" id="backLink" href="/#/pages/index/index">‹ 返回</a>
+    <div class="topbar__title">AR 实景 · 识别讲解与打卡</div>
+    <button class="pill" id="resetBtn" type="button">重新识别</button>
+  </header>
+
+  <section class="nav-card" id="navCard">
+    <div class="compass"><div class="arrow" id="arrow">↑</div></div>
+    <div class="nav-card__info">
+      <p class="nav-card__title" id="navTitle">地理导航</p>
+      <p class="nav-card__sub" id="navSub">点击开启定位与方向</p>
+    </div>
+    <button class="nav-card__btn" id="geoBtn" type="button">开启</button>
+  </section>
+
+  <div class="scan-frame" id="scanFrame"></div>
+  <div class="hint" id="hint">将镜头对准点位的「AR 识别卡」</div>
+  <button class="camera-btn hidden" id="cameraBtn" type="button">点击开启摄像头</button>
+
+  <section class="card hidden" id="resultCard" aria-live="polite">
+    <button class="card__close" id="cardClose" type="button" aria-label="关闭">×</button>
+    <p class="card__kicker">识别成功 · AR 叠加</p>
+    <h1 class="card__title" id="cardTitle">—</h1>
+    <p class="card__meta" id="cardMeta"></p>
+    <p class="card__summary" id="cardSummary"></p>
+    <div class="card__guide" id="cardGuide"></div>
+    <div class="card__actions">
+      <button class="btn btn--ghost" id="speakBtn" type="button">🔊 朗读讲解</button>
+      <a class="btn btn--primary" id="checkinLink" href="#">📍 去盖章</a>
+    </div>
+  </section>
+
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="/static/ar/jsQR.js"></script>
+  <script>
+    (function () {
+      'use strict'
+      var $ = function (id) { return document.getElementById(id) }
+      var params = new URLSearchParams(location.search)
+      var targetId = Number(params.get('spot_id') || 0)
+      var currentSpot = null
+      var userPos = null
+      var heading = null
+      var watchId = null
+      var orientationAttached = false
+      var cameraStream = null
+      var scanGeneration = 0
+      var scanning = false
+      var recognized = false
+      var audio = null
+      var speaking = false
+      var toastTimer = null
+
+      var video = $('camera')
+      var canvas = $('scanCanvas')
+      var ctx = canvas.getContext('2d', { willReadFrequently: true })
+
+      function getDeviceId() {
+        try {
+          var id = localStorage.getItem('haisi_device_id')
+          if (!id) {
+            if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+              id = window.crypto.randomUUID()
+            } else {
+              id = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+                var r = (Math.random() * 16) | 0
+                var v = c === 'x' ? r : (r & 0x3) | 0x8
+                return v.toString(16)
+              })
+            }
+            localStorage.setItem('haisi_device_id', id)
+          }
+          return id
+        } catch (e) {
+          return '00000000-0000-4000-8000-000000000000'
+        }
+      }
+
+      function showToast(text, ms) {
+        var el = $('toast')
+        el.textContent = text
+        el.classList.remove('hidden')
+        if (toastTimer) clearTimeout(toastTimer)
+        toastTimer = setTimeout(function () { el.classList.add('hidden') }, ms || 2800)
+      }
+
+      function setHint(text) { $('hint').textContent = text }
+
+      function updateBackLink() {
+        $('backLink').href = targetId
+          ? '/#/pages/spots/detail?id=' + targetId
+          : '/#/pages/index/index'
+      }
+
+      function haversine(lat1, lng1, lat2, lng2) {
+        var R = 6371000
+        var rad = Math.PI / 180
+        var dLat = (lat2 - lat1) * rad
+        var dLng = (lng2 - lng1) * rad
+        var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2)
+        return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)))
+      }
+
+      function bearingTo(lat1, lng1, lat2, lng2) {
+        var rad = Math.PI / 180
+        var y = Math.sin((lng2 - lng1) * rad) * Math.cos(lat2 * rad)
+        var x = Math.cos(lat1 * rad) * Math.sin(lat2 * rad) -
+          Math.sin(lat1 * rad) * Math.cos(lat2 * rad) * Math.cos((lng2 - lng1) * rad)
+        return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360
+      }
+
+      function formatDistance(meters) {
+        if (meters < 1000) return Math.round(meters) + ' 米'
+        return (meters / 1000).toFixed(2) + ' 公里'
+      }
+
+      function updateGeo() {
+        var navTitle = $('navTitle')
+        var navSub = $('navSub')
+        var arrow = $('arrow')
+        var geoBtn = $('geoBtn')
+        if (!currentSpot) {
+          navTitle.textContent = '地理导航'
+          navSub.textContent = userPos
+            ? '扫描识别卡或从点位详情进入后可导航'
+            : '点击开启定位与方向'
+          arrow.style.transform = 'rotate(0deg)'
+          return
+        }
+        navTitle.textContent = userPos ? '正在导航 → ' + currentSpot.name : currentSpot.name
+        if (!userPos) {
+          navSub.textContent = '正在等待定位…（请允许定位）'
+          arrow.style.transform = 'rotate(0deg)'
+          return
+        }
+        var dist = haversine(userPos.lat, userPos.lng, currentSpot.lat, currentSpot.lng)
+        var bearing = bearingTo(userPos.lat, userPos.lng, currentSpot.lat, currentSpot.lng)
+        navTitle.textContent = '距 ' + currentSpot.name + ' · ' + formatDistance(dist) + (dist <= 500 ? ' · 可盖章' : '')
+        if (heading === null) {
+          arrow.style.transform = 'rotate(0deg)'
+          navSub.textContent = '距离已更新；方向需开启指南针权限'
+        } else {
+          var angle = (bearing - heading + 360) % 360
+          arrow.style.transform = 'rotate(' + angle.toFixed(0) + 'deg)'
+          navSub.textContent = '箭头指向点位方向（↑ 为手机正前方）'
+        }
+        if (geoBtn.textContent !== '已开启') geoBtn.textContent = '已开启'
+      }
+
+      function onOrientation(event) {
+        var value = null
+        if (typeof event.webkitCompassHeading === 'number') {
+          value = event.webkitCompassHeading
+        } else if (event.absolute === true && typeof event.alpha === 'number') {
+          value = 360 - event.alpha
+        }
+        if (typeof value === 'number' && isFinite(value)) {
+          heading = value
+          updateGeo()
+        }
+      }
+
+      function attachOrientation() {
+        if (orientationAttached) return
+        orientationAttached = true
+        window.addEventListener('deviceorientationabsolute', onOrientation, true)
+        window.addEventListener('deviceorientation', onOrientation, true)
+      }
+
+      function startGeo() {
+        var geoBtn = $('geoBtn')
+        if (!navigator.geolocation) {
+          showToast('当前浏览器不支持定位')
+          return
+        }
+        if (!window.isSecureContext) {
+          showToast('定位与摄像头需要 HTTPS 或 localhost，请用安全地址打开本页', 4200)
+        }
+        geoBtn.disabled = true
+        geoBtn.textContent = '定位中'
+        var permissionPromise = null
+        if (typeof DeviceOrientationEvent !== 'undefined' &&
+            typeof DeviceOrientationEvent.requestPermission === 'function') {
+          try {
+            permissionPromise = DeviceOrientationEvent.requestPermission().catch(function () { return 'denied' })
+          } catch (e) {
+            permissionPromise = Promise.resolve('denied')
+          }
+        }
+        Promise.resolve(permissionPromise).then(function (result) {
+          if (result !== 'denied') attachOrientation()
+        })
+        if (watchId === null) {
+          watchId = navigator.geolocation.watchPosition(function (pos) {
+            userPos = { lat: pos.coords.latitude, lng: pos.coords.longitude }
+            geoBtn.disabled = false
+            geoBtn.textContent = '已开启'
+            updateGeo()
+          }, function (err) {
+            geoBtn.disabled = false
+            geoBtn.textContent = '重试'
+            if (err && err.code === 1) {
+              showToast('定位被拒绝：请在浏览器设置里允许定位，并用 HTTPS 打开页面', 4200)
+            } else {
+              showToast('定位失败，请检查 GPS 与网络后重试')
+            }
+          }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 })
+        } else {
+          geoBtn.disabled = false
+          geoBtn.textContent = '已开启'
+        }
+      }
+
+      function stopSpeak() {
+        speaking = false
+        $('speakBtn').textContent = '🔊 朗读讲解'
+        if (audio) {
+          try { audio.pause() } catch (e) { /* ignore */ }
+          try { if (audio.src && audio.src.indexOf('blob:') === 0) URL.revokeObjectURL(audio.src) } catch (e) { /* ignore */ }
+          audio = null
+        }
+        if ('speechSynthesis' in window) {
+          try { window.speechSynthesis.cancel() } catch (e) { /* ignore */ }
+        }
+      }
+
+      function fallbackSpeak(text) {
+        if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') return false
+        try {
+          var utterance = new SpeechSynthesisUtterance(text)
+          utterance.lang = 'zh-CN'
+          utterance.rate = 0.95
+          utterance.onend = stopSpeak
+          utterance.onerror = stopSpeak
+          window.speechSynthesis.speak(utterance)
+          speaking = true
+          $('speakBtn').textContent = '⏹ 停止朗读'
+          return true
+        } catch (e) {
+          return false
+        }
+      }
+
+      function speakCurrent() {
+        if (speaking) { stopSpeak(); return }
+        if (!currentSpot) return
+        var guides = currentSpot.guides || []
+        var text = (guides[0] && guides[0].content) || currentSpot.description || currentSpot.summary || ''
+        if (!text) { showToast('这个点位暂时没有可朗读的讲解'); return }
+        text = String(text).slice(0, 2000)
+        var btn = $('speakBtn')
+        btn.disabled = true
+        fetch('/api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Device-Id': getDeviceId() },
+          body: JSON.stringify({ text: text })
+        }).then(function (response) {
+          if (!response.ok) {
+            return response.json().catch(function () { return null }).then(function (body) {
+              throw new Error((body && body.message) || '语音合成不可用')
+            })
+          }
+          return response.blob()
+        }).then(function (blob) {
+          if (speaking) { stopSpeak() }
+          audio = new Audio(URL.createObjectURL(blob))
+          audio.onended = stopSpeak
+          audio.onerror = function () { stopSpeak(); fallbackSpeak(text) }
+          speaking = true
+          btn.textContent = '⏹ 停止朗读'
+          return audio.play()
+        }).catch(function (error) {
+          if (!fallbackSpeak(text)) {
+            showToast((error && error.message) || '朗读失败，请检查讯飞语音配置')
+          }
+        }).then(function () { btn.disabled = false })
+      }
+
+      function renderCard() {
+        if (!currentSpot) return
+        var guides = currentSpot.guides || []
+        $('cardTitle').textContent = currentSpot.name || '点位'
+        $('cardMeta').textContent = [currentSpot.district, currentSpot.category].filter(Boolean).join(' · ')
+        $('cardSummary').textContent = currentSpot.summary || ''
+        $('cardGuide').textContent = (guides[0] && guides[0].content) || currentSpot.description || '暂无讲解词'
+        $('checkinLink').href = '/#/pages/checkin/checkin?id=' + currentSpot.id
+        $('resultCard').classList.remove('hidden')
+        $('scanFrame').classList.add('hidden')
+        setHint('识别成功 · 讲解与盖章入口已叠加在画面上')
+      }
+
+      function hideCard() {
+        $('resultCard').classList.add('hidden')
+        if (cameraStream) $('scanFrame').classList.remove('hidden')
+      }
+
+      function loadSpot(id, fromScan) {
+        return fetch('/api/spots/' + id).then(function (response) {
+          return response.json().then(function (body) {
+            if (!response.ok || body.code !== 0) throw new Error(body.message || '点位加载失败')
+            return body.data
+          })
+        }).then(function (data) {
+          currentSpot = data
+          targetId = data.id
+          updateBackLink()
+          updateGeo()
+          if (fromScan) renderCard()
+          else if (!cameraStream) setHint('点击页面中间按钮开启摄像头扫描识别卡，或用下方地理导航')
+        }).catch(function (error) {
+          showToast((error && error.message) || '点位加载失败')
+          if (fromScan) {
+            recognized = false
+            scanning = false
+            beginScan()
+          }
+        })
+      }
+
+      function handleScan(text) {
+        var match = /^citong-ar:spot:(\d+)$/.exec(String(text || '').trim())
+        if (!match) {
+          setHint('这不是本项目的 AR 识别卡，请继续扫描')
+          return
+        }
+        recognized = true
+        scanning = false
+        scanGeneration += 1
+        setHint('识别成功 · 正在加载讲解…')
+        loadSpot(Number(match[1]), true)
+      }
+
+      function beginScan() {
+        if (!cameraStream || recognized) return
+        scanning = true
+        var generation = ++scanGeneration
+        var tick = function () {
+          if (!scanning || recognized || generation !== scanGeneration) return
+          if (video.readyState >= 2 && video.videoWidth && video.videoHeight) {
+            var maxWidth = 480
+            var scale = Math.min(1, maxWidth / video.videoWidth)
+            var width = Math.max(1, Math.floor(video.videoWidth * scale))
+            var height = Math.max(1, Math.floor(video.videoHeight * scale))
+            if (canvas.width !== width || canvas.height !== height) {
+              canvas.width = width
+              canvas.height = height
+            }
+            try {
+              ctx.drawImage(video, 0, 0, width, height)
+              var imageData = ctx.getImageData(0, 0, width, height)
+              var decoder = typeof jsQR === 'function' ? jsQR : window.jsQR
+              var code = decoder ? decoder(imageData.data, width, height, { inversionAttempts: 'dontInvert' }) : null
+              if (code && code.data) handleScan(code.data)
+            } catch (e) { /* 丢帧无妨，下一轮再扫 */ }
+          }
+          setTimeout(tick, 220)
+        }
+        tick()
+      }
+
+      function startCamera() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          $('cameraBtn').classList.remove('hidden')
+          $('cameraBtn').textContent = '当前浏览器不支持摄像头（可用下方地理导航）'
+          setHint('当前浏览器不支持摄像头，仍可使用地理导航')
+          return
+        }
+        if (!window.isSecureContext) {
+          $('cameraBtn').classList.remove('hidden')
+          $('cameraBtn').textContent = '需要 HTTPS 才能开摄像头，点此重试'
+          setHint('摄像头/定位需要 HTTPS 地址；请用 https:// 打开本页')
+          return
+        }
+        navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false
+        }).then(function (stream) {
+          cameraStream = stream
+          video.srcObject = stream
+          return video.play()
+        }).then(function () {
+          $('cameraBtn').classList.add('hidden')
+          setHint('将镜头对准点位的「AR 识别卡」')
+          beginScan()
+        }).catch(function () {
+          cameraStream = null
+          $('cameraBtn').classList.remove('hidden')
+          $('cameraBtn').textContent = '点击开启摄像头（需允许权限）'
+          setHint('摄像头未开启：请允许权限；仍可使用下方地理导航')
+        })
+        setTimeout(function () {
+          if (!cameraStream) {
+            var btn = $('cameraBtn')
+            btn.classList.remove('hidden')
+            btn.textContent = '点击开启摄像头（需允许权限）'
+          }
+        }, 5000)
+      }
+
+      function resetScan() {
+        stopSpeak()
+        hideCard()
+        recognized = false
+        setHint('将镜头对准点位的「AR 识别卡」')
+        beginScan()
+      }
+
+      $('geoBtn').addEventListener('click', startGeo)
+      $('cameraBtn').addEventListener('click', startCamera)
+      $('speakBtn').addEventListener('click', speakCurrent)
+      $('resetBtn').addEventListener('click', resetScan)
+      $('cardClose').addEventListener('click', function () {
+        stopSpeak()
+        hideCard()
+        recognized = false
+        setHint('已关闭讲解卡，可继续扫描或使用地理导航')
+        beginScan()
+      })
+
+      if (!window.isSecureContext) {
+        showToast('当前不是 HTTPS：摄像头、定位与指南针可能不可用', 4200)
+      }
+      updateBackLink()
+      updateGeo()
+      if (targetId) loadSpot(targetId, false)
+      startCamera()
+
+      document.addEventListener('visibilitychange', function () {
+        if (document.hidden) stopSpeak()
+      })
+      window.addEventListener('pagehide', function () {
+        stopSpeak()
+        if (watchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(watchId)
+        if (cameraStream) cameraStream.getTracks().forEach(function (t) { t.stop() })
+      })
+    })()
+  </script>
+</body>
+</html>

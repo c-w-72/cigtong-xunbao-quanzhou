@@ -38,7 +38,12 @@
         <view v-for="guide in guides" :key="guide.id" class="guide">
           <text class="guide__title">{{ guide.title }}</text>
           <text class="guide__content">{{ guide.content }}</text>
-          <text class="guide__source">来源：{{ guide.source || '公开资料' }}</text>
+          <view class="guide__foot">
+            <text class="guide__source">来源：{{ guide.source || '公开资料' }}</text>
+            <text class="guide__read" @click="readGuide(guide)">
+              {{ speakingKey === `guide-${guide.id}` ? '停止朗读' : '🔊 朗读' }}
+            </text>
+          </view>
         </view>
         <text v-if="!guides.length" class="empty">这个点位还没有讲解词。</text>
       </view>
@@ -53,6 +58,7 @@
           {{ favorite ? '已收藏' : '收藏' }}
         </button>
         <button class="btn btn--ghost" @click="goAi">问 AI</button>
+        <button class="btn btn--ghost" @click="goAr">AR 实景</button>
         <button class="btn btn--primary" @click="goCheckin">到这里盖章</button>
       </view>
     </template>
@@ -61,9 +67,10 @@
 
 <script setup>
 import { ref } from 'vue'
-import { onLoad, onShow } from '@dcloudio/uni-app'
+import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { addFavorite, fetchSpotDetail, removeFavorite } from '../../api/index.js'
 import { findRouteBySpot } from '../../config/routes.js'
+import { speakText, stopSpeaking } from '../../utils/voice.js'
 
 const spotId = ref(0)
 const spot = ref({})
@@ -72,6 +79,7 @@ const favorite = ref(false)
 const route = ref(null)
 const state = ref('loading')
 const errorText = ref('')
+const speakingKey = ref('')
 
 async function load() {
   state.value = 'loading'
@@ -115,6 +123,35 @@ function goAi() {
   uni.navigateTo({ url: `/pages/ai/chat?spot_id=${spotId.value}` })
 }
 
+function goAr() {
+  if (typeof window !== 'undefined' && window.location) {
+    stopSpeaking()
+    speakingKey.value = ''
+    window.location.href = `/static/ar/index.html?spot_id=${spotId.value}`
+    return
+  }
+  uni.showToast({ title: '请在手机 H5 中打开 AR 实景', icon: 'none' })
+}
+
+function readGuide(guide) {
+  const key = `guide-${guide.id}`
+  if (speakingKey.value === key) {
+    stopSpeaking()
+    speakingKey.value = ''
+    return
+  }
+  speakingKey.value = key
+  speakText(guide.content, {
+    onEnd: () => {
+      if (speakingKey.value === key) speakingKey.value = ''
+    },
+    onError: (message) => {
+      if (speakingKey.value === key) speakingKey.value = ''
+      uni.showToast({ title: String(message || '朗读失败').slice(0, 40), icon: 'none' })
+    }
+  })
+}
+
 onLoad((query) => {
   spotId.value = Number(query?.id || 0)
   load()
@@ -128,6 +165,16 @@ onShow(() => {
     return
   }
   if (spotId.value) load()
+})
+
+onUnload(() => {
+  stopSpeaking()
+  speakingKey.value = ''
+})
+
+onHide(() => {
+  stopSpeaking()
+  speakingKey.value = ''
 })
 </script>
 
@@ -288,10 +335,21 @@ onShow(() => {
 }
 
 .guide__source {
-  display: block;
-  margin-top: 8px;
   color: #9ca3af;
   font-size: 11px;
+}
+
+.guide__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+
+.guide__read {
+  color: #e76f51;
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .empty {
@@ -319,7 +377,7 @@ onShow(() => {
   right: 16px;
   bottom: 16px;
   display: flex;
-  gap: 10px;
+  gap: 8px;
 }
 
 .btn {
@@ -329,7 +387,7 @@ onShow(() => {
   height: 46px;
   line-height: 46px;
   border-radius: 12px;
-  font-size: 15px;
+  font-size: 13.5px;
   font-weight: 700;
   border: none;
 }

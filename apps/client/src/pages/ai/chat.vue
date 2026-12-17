@@ -30,19 +30,31 @@
         <text class="msg__role">{{ msg.role === 'user' ? '我' : '小导游' }}</text>
         <text class="msg__text">{{ msg.content || (msg.pending ? '正在思考…' : '') }}</text>
         <text v-if="msg.error" class="msg__error">{{ msg.error }}</text>
+        <view v-if="msg.role === 'assistant' && msg.content && !msg.pending" class="msg__tools">
+          <text class="msg__read" @click="readMessage(msg, index)">
+            {{ speakingKey === `msg-${index}` ? '停止朗读' : '🔊 朗读' }}
+          </text>
+        </view>
       </view>
     </view>
 
+    <view v-if="voiceHint" class="voice-tip">{{ voiceHint }}</view>
     <view class="composer">
       <input
         v-model="question"
         class="composer__input"
         placeholder="问问这个点位的来历、看点或小任务"
         confirm-type="send"
-        :disabled="streaming"
+        :disabled="streaming || recording || transcribing"
         @confirm="send"
       />
-      <button v-if="!streaming" class="composer__btn" @click="send">发送</button>
+      <button
+        class="composer__mic"
+        :class="{ 'is-recording': recording }"
+        :disabled="streaming || transcribing"
+        @click="toggleMic"
+      >{{ transcribing ? '识别中' : recording ? '结束' : '语音' }}</button>
+      <button v-if="!streaming" class="composer__btn" :disabled="recording || transcribing" @click="send">发送</button>
       <button v-else class="composer__btn composer__btn--stop" @click="stop">停止</button>
     </view>
   </view>
@@ -50,19 +62,28 @@
 
 <script setup>
 import { reactive, ref } from 'vue'
-import { onLoad, onUnload } from '@dcloudio/uni-app'
+import { onHide, onLoad, onUnload } from '@dcloudio/uni-app'
 import { fetchAiWelcome } from '../../api/index.js'
 import { BASE_URL } from '../../utils/request.js'
 import { getDeviceId } from '../../utils/device.js'
+import { createPcmRecorder, speakText, stopSpeaking, transcribePcm } from '../../utils/voice.js'
 
 const spotId = ref(0)
 const welcome = reactive({ site_name: '', welcome_text: '正在准备…', suggested_questions: [] })
 const messages = ref([])
 const question = ref('')
 const streaming = ref(false)
+const recording = ref(false)
+const transcribing = ref(false)
+const voiceHint = ref('')
+const speakingKey = ref('')
 
 let controller = null
 let requestTask = null
+let recorder = null
+let recordTimer = null
+let recordStartedAt = 0
+const RECORD_LIMIT_SECONDS = 15
 
 async function loadWelcome() {
   try {
@@ -77,6 +98,99 @@ async function loadWelcome() {
 function useSuggestion(text) {
   question.value = text
   send()
+}
+
+function readMessage(msg, index) {
+  const key = `msg-${index}`
+  if (speakingKey.value === key) {
+    stopSpeaking()
+    speakingKey.value = ''
+    return
+  }
+  speakingKey.value = key
+  speakText(msg.content, {
+    onEnd: () => {
+      if (speakingKey.value === key) speakingKey.value = ''
+    },
+    onError: (message) => {
+      if (speakingKey.value === key) speakingKey.value = ''
+      uni.showToast({ title: String(message || '朗读失败').slice(0, 40), icon: 'none' })
+    }
+  })
+}
+
+function clearRecordTimer() {
+  if (recordTimer) {
+    clearInterval(recordTimer)
+    recordTimer = null
+  }
+}
+
+async function startRecording() {
+  if (recording.value || transcribing.value || streaming.value) return
+  voiceHint.value = ''
+  try {
+    recorder = await createPcmRecorder()
+  } catch (error) {
+    uni.showToast({ title: String(error?.message || '无法开始录音').slice(0, 40), icon: 'none' })
+    return
+  }
+  recording.value = true
+  recordStartedAt = Date.now()
+  voiceHint.value = `录音中 0s / ${RECORD_LIMIT_SECONDS}s，再点一次「结束」`
+  recordTimer = setInterval(() => {
+    const seconds = Math.min(
+      RECORD_LIMIT_SECONDS,
+      Math.floor((Date.now() - recordStartedAt) / 1000)
+    )
+    voiceHint.value = `录音中 ${seconds}s / ${RECORD_LIMIT_SECONDS}s，再点一次「结束」`
+    if (seconds >= RECORD_LIMIT_SECONDS) finishRecording()
+  }, 500)
+}
+
+async function finishRecording() {
+  if (!recording.value) return
+  recording.value = false
+  clearRecordTimer()
+  const current = recorder
+  recorder = null
+  if (!current) return
+  let pcm = null
+  try {
+    pcm = await current.stop()
+  } catch (error) {
+    voiceHint.value = '录音失败，请重试或用键盘输入'
+    return
+  }
+  if (!pcm || pcm.length < 3200) {
+    voiceHint.value = '说话时间太短，请多说几秒再试'
+    return
+  }
+  transcribing.value = true
+  voiceHint.value = '正在识别语音…'
+  try {
+    const text = await transcribePcm(pcm)
+    if (text) {
+      question.value = text
+      voiceHint.value = '识别完成，可修改后点「发送」'
+    } else {
+      voiceHint.value = '没有听清，请再说一次'
+    }
+  } catch (error) {
+    voiceHint.value = error?.message || '语音识别失败，请改用键盘输入'
+    uni.showToast({ title: String(voiceHint.value).slice(0, 40), icon: 'none' })
+  } finally {
+    transcribing.value = false
+  }
+}
+
+function toggleMic() {
+  if (transcribing.value) return
+  if (!recording.value) {
+    startRecording()
+    return
+  }
+  finishRecording()
 }
 
 /** 把 SSE 文本块解析成 { event, data } 列表；不完整的尾块留在 buffer 里。 */
@@ -185,7 +299,7 @@ function sendByUniRequest(assistant, payload) {
 
 async function send() {
   const text = question.value.trim()
-  if (!text || streaming.value) return
+  if (!text || streaming.value || recording.value || transcribing.value) return
 
   messages.value.push({ role: 'user', content: text })
   const assistant = reactive({ role: 'assistant', content: '', pending: true, error: '' })
@@ -233,6 +347,23 @@ onLoad((query) => {
 onUnload(() => {
   if (controller) controller.abort()
   if (requestTask) requestTask.abort()
+  clearRecordTimer()
+  if (recorder) {
+    recorder.cancel()
+    recorder = null
+  }
+  recording.value = false
+  stopSpeaking()
+})
+
+onHide(() => {
+  clearRecordTimer()
+  if (recorder) {
+    recorder.cancel()
+    recorder = null
+  }
+  recording.value = false
+  stopSpeaking()
 })
 </script>
 
@@ -333,6 +464,33 @@ onUnload(() => {
   font-size: 12px;
 }
 
+.msg__tools {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+
+.msg__read {
+  color: #e76f51;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.voice-tip {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: 76px;
+  z-index: 2;
+  padding: 8px 12px;
+  background: #fff7e6;
+  border-radius: 10px;
+  color: #8a5a12;
+  font-size: 12px;
+  line-height: 1.5;
+  box-shadow: 0 4px 12px rgba(11, 60, 93, 0.08);
+}
+
 .composer {
   position: fixed;
   left: 12px;
@@ -353,6 +511,30 @@ onUnload(() => {
   background: #f7f3ea;
   border-radius: 10px;
   font-size: 14px;
+}
+
+.composer__mic {
+  margin: 0;
+  padding: 0 10px;
+  height: 44px;
+  line-height: 44px;
+  border-radius: 10px;
+  background: #eef4f1;
+  color: #1f7a6e;
+  font-size: 13px;
+  font-weight: 700;
+  border: 1px solid #cfe3dc;
+}
+
+.composer__mic.is-recording {
+  background: #e76f51;
+  color: #fff;
+  border-color: #e76f51;
+}
+
+.composer__mic[disabled],
+.composer__btn[disabled] {
+  opacity: 0.55;
 }
 
 .composer__btn {

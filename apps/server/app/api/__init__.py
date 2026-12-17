@@ -18,6 +18,7 @@ from .favorites import favorites_bp
 from .me import me_bp
 from .public import public_bp
 from .spots import spots_bp
+from .voice import voice_bp
 
 # 列表顺序不影响路由匹配；新增蓝图时记得同时补 import
 BLUEPRINTS = [
@@ -34,4 +35,5 @@ BLUEPRINTS = [
     admin_dashboard_bp,
     ai_bp,
     admin_ai_logs_bp,
+    voice_bp,
 ]
