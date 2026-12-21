@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 from app import ai as ai_module
 from app.db import execute, fetch_one
@@ -256,3 +258,26 @@ def test_chat_truncates_overlong_answer(client, ai_device, monkeypatch, app):
             (done["log_id"],),
         )
     assert len(row["answer"]) == ai_module.MAX_ANSWER_CHARS
+
+
+def test_upstream_payload_for_spark_and_generic(monkeypatch):
+    """Spark-X2.6-4B 关闭思考并用 max_completion_tokens；通用 OpenAI 兼容保留 max_tokens。"""
+    spark = SimpleNamespace(
+        ai_model="spark-x2.6-4b",
+        ai_api_url="https://maas-api.cn-huabei-1.xf-yun.com/v2/chat/completions",
+    )
+    monkeypatch.setattr(ai_module, "settings", spark)
+    payload = ai_module.build_upstream_payload([{"role": "user", "content": "你好"}])
+    assert payload["model"] == "spark-x2.6-4b"
+    assert payload["thinking"] == {"type": "disabled"}
+    assert payload["max_completion_tokens"] == ai_module.MAX_OUTPUT_TOKENS
+    assert "max_tokens" not in payload
+
+    generic = SimpleNamespace(
+        ai_model="gpt-4o-mini",
+        ai_api_url="https://api.openai.com/v1/chat/completions",
+    )
+    monkeypatch.setattr(ai_module, "settings", generic)
+    payload = ai_module.build_upstream_payload([{"role": "user", "content": "你好"}])
+    assert payload["max_tokens"] == ai_module.MAX_OUTPUT_TOKENS
+    assert "thinking" not in payload

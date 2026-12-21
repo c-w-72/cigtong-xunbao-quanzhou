@@ -59,6 +59,34 @@ def model_name() -> str:
     return settings.ai_model or "unset"
 
 
+def is_spark_maas() -> bool:
+    """是否讯飞星辰 MaaS 的 Spark 模型（需要关思考、用 max_completion_tokens）。"""
+    url = settings.ai_api_url.lower()
+    return "xf-yun.com" in url or "spark" in settings.ai_model.lower()
+
+
+def build_upstream_payload(messages: list[dict]) -> dict:
+    """拼上游请求体；对 Spark-X2.6-4B 做适配，避免只返回 reasoning_content。
+
+    讯飞星辰 MaaS 的 Spark-X2.6-4B 口径（见课程《讯飞免费额度领取》）：
+    - 模型名 spark-x2.6-4b，地址 https://maas-api.cn-huabei-1.xf-yun.com/v2/chat/completions；
+    - token 上限字段是 max_completion_tokens；
+    - 默认会先输出思考过程 reasoning_content，必须 thinking={"type":"disabled"} 才会
+      把答案直接放在 delta.content。若以后换成不认 thinking 的模型，请换地址/模型或改这里。
+    """
+    payload: dict[str, Any] = {
+        "model": settings.ai_model,
+        "messages": messages,
+        "stream": True,
+    }
+    if is_spark_maas():
+        payload["max_completion_tokens"] = MAX_OUTPUT_TOKENS
+        payload["thinking"] = {"type": "disabled"}
+    else:
+        payload["max_tokens"] = MAX_OUTPUT_TOKENS
+    return payload
+
+
 def sse_frame(event: str, payload: dict[str, Any]) -> str:
     """拼一帧 SSE；末尾必须是空行，否则客户端不会触发。"""
     return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
@@ -122,15 +150,7 @@ def stream_upstream(messages: list[dict]) -> Iterator[str]:
 
     错误：连不上、非 200、超时都抛异常，由 api 层转成 error 帧并落库脱敏摘要。
     """
-    payload = json.dumps(
-        {
-            "model": settings.ai_model,
-            "messages": messages,
-            "stream": True,
-            "max_tokens": MAX_OUTPUT_TOKENS,
-        },
-        ensure_ascii=False,
-    ).encode("utf-8")
+    payload = json.dumps(build_upstream_payload(messages), ensure_ascii=False).encode("utf-8")
     request = urllib.request.Request(
         settings.ai_api_url,
         data=payload,
