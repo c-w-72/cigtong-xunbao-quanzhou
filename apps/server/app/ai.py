@@ -41,6 +41,18 @@ MAX_OUTPUT_TOKENS = 600
 # 研学小测：每次 3 道单选，题型/字段由提示词限定，出题走非流式一次返回
 QUIZ_COUNT = 3
 QUIZ_MAX_TOKENS = 900
+# 多轮：只把最近 4 轮成功问答带入上下文，且截断防止上下文膨胀
+HISTORY_TURNS = 4
+HISTORY_QUESTION_CHARS = 300
+HISTORY_ANSWER_CHARS = 600
+# AI 个性化路线：2—6 站，输出 JSON
+ROUTE_MIN_STOPS = 2
+ROUTE_MAX_STOPS = 6
+ROUTE_MAX_TOKENS = 900
+ROUTE_MAX_INTEREST_LEN = 120
+# AI 拍照识景：从 16 个上架点位中匹配；不确定时明确 matched=false
+VISION_MAX_TOKENS = 600
+VISION_MIN_CONFIDENCE = 0.55
 
 SYSTEM_PROMPT = """你是「刺桐寻宝」研学项目的 AI 小导游，面向中学生讲解泉州世界遗产。
 规则：
@@ -50,6 +62,7 @@ SYSTEM_PROMPT = """你是「刺桐寻宝」研学项目的 AI 小导游，面向
 4. 票价、开放时间、天气、客流等实时信息一律回答“以景区公告为准”，不编造。
 5. 不提供订票、订餐、订房、包车等交易或行程代办；不推荐具体商户。
 6. 不确定就说“这个我不确定”，不要编造年代、数字与人物。
+7. 若提供了多轮对话记录，只用于理解代词与承接上文；事实仍只以当前点位资料为准，不因历史回答而编造。
 """
 
 QUIZ_SYSTEM_PROMPT = """你是「刺桐寻宝」研学项目的出题老师，面向中学生。
@@ -144,11 +157,18 @@ def reset_rate_limit(device_id: str | None = None) -> None:
             _hits.pop(device_id, None)
 
 
-def build_messages(question: str, spot: dict | None, guides: list[dict]) -> list[dict]:
-    """拼 messages：system 固定人设 + 景点资料（按预算裁剪）+ 用户问题。
+def build_messages(
+    question: str,
+    spot: dict | None,
+    guides: list[dict],
+    history: list[dict] | None = None,
+) -> list[dict]:
+    """拼 messages：system 固定人设 + 景点资料（按预算裁剪）+ 可选多轮历史 + 用户问题。
 
     资料只取该景点的简介与前 3 条讲解词，且每条截断到 200 字，
     避免把整库塞进上下文既费钱又稀释重点。
+    多轮时传入 history（时间正序的 {question, answer}），只保留最近 HISTORY_TURNS 轮并截断；
+    兼容旧调用：不传 history 时输出与原单轮结构完全一致。
     """
     context_parts: list[str] = []
     if spot:
@@ -167,10 +187,16 @@ def build_messages(question: str, spot: dict | None, guides: list[dict]) -> list
     if context_parts:
         system = f"{SYSTEM_PROMPT}\n可用资料（只依据这些事实回答）：\n" + "\n".join(context_parts)
 
-    return [
-        {"role": "system", "content": system},
-        {"role": "user", "content": question},
-    ]
+    messages: list[dict] = [{"role": "system", "content": system}]
+    for turn in (history or [])[-HISTORY_TURNS:]:
+        prev_q = str(turn.get("question") or "").strip()
+        prev_a = str(turn.get("answer") or "").strip()
+        if not prev_q or not prev_a:
+            continue
+        messages.append({"role": "user", "content": prev_q[:HISTORY_QUESTION_CHARS]})
+        messages.append({"role": "assistant", "content": prev_a[:HISTORY_ANSWER_CHARS]})
+    messages.append({"role": "user", "content": question})
+    return messages
 
 
 def stream_upstream(messages: list[dict]) -> Iterator[str]:
@@ -340,6 +366,193 @@ def generate_quiz(spot: dict, guides: list[dict]) -> list[dict]:
         except Exception as exc:  # noqa: BLE001 - 上游输出异常/网络异常都重试一次
             last_exc = exc
     raise RuntimeError(f"quiz generation failed: {sanitize_error(last_exc) if last_exc else 'unknown'}")
+
+
+ROUTE_SYSTEM_PROMPT = """你是「刺桐寻宝」研学项目的路线规划老师，面向中学生设计泉州世遗研学路线。
+请根据学生的兴趣与可支配时长，只从提供的候选点位中选择并排序，输出一个 JSON 对象，不要 markdown 代码块或任何解释文字。
+规则：
+1. spot_id 只能使用候选清单里的 id，绝不能编造点位；同一 id 只能出现一次。
+2. 选 2—6 个点位：时长不超过 2 小时建议 2—3 个，3—4 小时 3—4 个，5 小时以上 4—5 个；不要超过可支配时长能走完的数量。
+3. 按实际地理位置尽量顺路（同区县或相邻区域优先）安排顺序，避免来回折返；兼顾兴趣与点位类别多样性。
+4. 每个点位给一句贴合学生兴趣的推荐理由（1—2 句，不超过 60 字）和建议停留分钟（20—120 的整数）。
+5. 不编造门票、开放时间、年代；不要提供订票、订餐、住宿等交易代办。
+输出格式：
+{"title":"路线标题","summary":"整体安排与理由（不超过100字）","stops":[{"spot_id":83,"reason":"推荐理由","stay_minutes":45}]}"""
+
+VISION_SYSTEM_PROMPT = """你是「刺桐寻宝」泉州世遗研学项目的 AI 识景助手。
+请观察图片，判断照片拍的是候选点位中的哪一个，只输出一个 JSON 对象，不要 markdown 或额外文字。
+候选点位（id|名称|区县·类别|简介）：
+{catalog}
+规则：
+1. 只能从候选点位里选择；不确定、图片模糊、是无关图片或文字截图时，必须输出 {"matched":false,"reason":"原因"}。
+2. 无法确认是候选点位之一时不要硬猜；置信度 confidence 取 0—1。
+3. evidence 写图片里能支持判断的具体线索（建筑形态、材质、文字等，不超过 80 字）。
+4. intro 写 1—2 句面向中学生的现场介绍（不超过 120 字），事实不确定就不写。
+5. 匹配成功时输出：{"matched":true,"spot_id":83,"confidence":0.86,"evidence":"……","intro":"……"}。
+"""
+
+
+def _spot_catalog_lines(spots: list[dict]) -> str:
+    """把候选点位压成提示词目录：id|名称|区县·类别|简介（每条截断）。"""
+    lines = []
+    for spot in spots:
+        summary = str(spot.get("summary") or "").replace("\n", " ")[:90]
+        lines.append(
+            f"[{spot['id']}] {spot['name']}|{spot.get('district', '')}·{spot.get('category', '')}|{summary}"
+        )
+    return "\n".join(lines)
+
+
+def build_route_messages(interest: str, hours: float, spots: list[dict]) -> list[dict]:
+    """拼个性化路线 messages：候选点位目录 + 学生兴趣和可支配时间。"""
+    system = (
+        f"{ROUTE_SYSTEM_PROMPT}\n候选点位（共 {len(spots)} 个，只能从中选择）：\n"
+        + _spot_catalog_lines(spots)
+    )
+    user = f"我的兴趣：{interest}\n可支配时长：{hours:g} 小时\n请为我规划一条顺路的研学路线。"
+    return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+
+def parse_route_plan(raw: str, spots_by_id: dict[int, dict]) -> dict:
+    """校验模型给出的路线：2—6 个真实存在的点位、不重复、理由/停留时间合法。"""
+    data = _extract_json_object(raw)
+    if not isinstance(data, dict):
+        raise ValueError("路线结果必须是 JSON 对象")
+    raw_stops = data.get("stops")
+    if not isinstance(raw_stops, list):
+        raise ValueError("stops 必须是数组")
+    if not ROUTE_MIN_STOPS <= len(raw_stops) <= ROUTE_MAX_STOPS:
+        raise ValueError(f"stops 数量必须在 {ROUTE_MIN_STOPS}—{ROUTE_MAX_STOPS} 之间")
+    stops: list[dict] = []
+    seen: set[int] = set()
+    for item in raw_stops:
+        if not isinstance(item, dict):
+            raise ValueError("每个 stop 必须是对象")
+        raw_id = item.get("spot_id", item.get("id"))
+        if isinstance(raw_id, bool):
+            raise ValueError("spot_id 不合法")
+        try:
+            spot_id = int(raw_id)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("spot_id 必须是整数") from exc
+        if spot_id not in spots_by_id:
+            raise ValueError(f"点位不存在：{spot_id}")
+        if spot_id in seen:
+            raise ValueError("点位重复")
+        seen.add(spot_id)
+        reason = str(item.get("reason") or "").strip()
+        if not reason:
+            raise ValueError("reason 不能为空")
+        raw_minutes = item.get("stay_minutes")
+        if isinstance(raw_minutes, bool):
+            raise ValueError("stay_minutes 必须是整数")
+        try:
+            minutes = int(raw_minutes)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("stay_minutes 必须是整数") from exc
+        if not 10 <= minutes <= 240:
+            raise ValueError("stay_minutes 超出范围")
+        stops.append(
+            {
+                "spot_id": spot_id,
+                "spot_name": spots_by_id[spot_id]["name"],
+                "reason": reason[:90],
+                "stay_minutes": minutes,
+            }
+        )
+    title = str(data.get("title") or "").strip()[:50] or "为你定制的研学路线"
+    summary = str(data.get("summary") or "").strip()[:160]
+    return {
+        "title": title,
+        "summary": summary,
+        "stops": stops,
+        "total_stay_minutes": sum(stop["stay_minutes"] for stop in stops),
+    }
+
+
+def generate_route_plan(interest: str, hours: float, spots: list[dict]) -> dict:
+    """个性化路线入口：调用上游并校验，失败重试一次；异常由 api 层转 502。"""
+    by_id = {int(spot["id"]): spot for spot in spots}
+    messages = build_route_messages(interest, hours, spots)
+    last_exc: Exception | None = None
+    for _ in range(2):
+        try:
+            return parse_route_plan(complete_upstream(messages, max_tokens=ROUTE_MAX_TOKENS), by_id)
+        except Exception as exc:  # noqa: BLE001 - 上游/格式异常都重试一次
+            last_exc = exc
+    raise RuntimeError(f"route generation failed: {sanitize_error(last_exc) if last_exc else 'unknown'}")
+
+
+def build_vision_messages(image_data_url: str, spots: list[dict]) -> list[dict]:
+    """拼视觉识景 messages：候选点位目录放在 system，图片 + 任务放 user（OpenAI 多模态格式）。"""
+    system = VISION_SYSTEM_PROMPT.replace("{catalog}", _spot_catalog_lines(spots))
+    return [
+        {"role": "system", "content": system},
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "请识别这张照片拍的是哪个候选点位，按要求只输出 JSON。"},
+                {
+                    "type": "image_url",
+                    "image_url": {"url": image_data_url, "detail": "low"},
+                },
+            ],
+        },
+    ]
+
+
+def parse_vision_result(raw: str, spots_by_id: dict[int, dict]) -> dict:
+    """校验视觉识别 JSON：matched 布尔；匹配时必须是目录内真实点位且置信度达标。"""
+    data = _extract_json_object(raw)
+    if not isinstance(data, dict):
+        raise ValueError("识景结果必须是 JSON 对象")
+    matched = data.get("matched")
+    if matched is False or str(matched).lower() == "false":
+        return {"matched": False, "reason": str(data.get("reason") or "").strip()[:120]}
+    if matched is not True and str(matched).lower() != "true":
+        raise ValueError("matched 必须是布尔值")
+    raw_id = data.get("spot_id")
+    spot = None
+    if not isinstance(raw_id, bool):
+        try:
+            spot = spots_by_id.get(int(raw_id))
+        except (TypeError, ValueError):
+            spot = None
+    if spot is None:
+        name = str(data.get("spot_name") or "").strip()
+        spot = next((item for item in spots_by_id.values() if item["name"] == name), None)
+    if spot is None:
+        raise ValueError("spot_id/spot_name 不在候选目录内")
+    try:
+        confidence = float(data.get("confidence") or 0)
+    except (TypeError, ValueError):
+        confidence = 0.0
+    confidence = max(0.0, min(1.0, confidence))
+    if confidence < VISION_MIN_CONFIDENCE:
+        return {"matched": False, "reason": "识别置信度不足，换个角度再拍一张试试"}
+    evidence = str(data.get("evidence") or "").strip()[:140] or "图片特征与该点位资料相符"
+    intro = str(data.get("intro") or "").strip()[:180] or str(spot.get("summary") or "")[:180]
+    return {
+        "matched": True,
+        "spot_id": int(spot["id"]),
+        "spot_name": spot["name"],
+        "confidence": round(confidence, 2),
+        "evidence": evidence,
+        "intro": intro,
+    }
+
+
+def generate_vision_result(image_data_url: str, spots: list[dict]) -> dict:
+    """拍照识景入口：调用多模态上游并校验，失败重试一次；异常由 api 层转 502。"""
+    by_id = {int(spot["id"]): spot for spot in spots}
+    messages = build_vision_messages(image_data_url, spots)
+    last_exc: Exception | None = None
+    for _ in range(2):
+        try:
+            return parse_vision_result(complete_upstream(messages, max_tokens=VISION_MAX_TOKENS), by_id)
+        except Exception as exc:  # noqa: BLE001 - 上游/格式异常重试一次
+            last_exc = exc
+    raise RuntimeError(f"vision recognition failed: {sanitize_error(last_exc) if last_exc else 'unknown'}")
 
 
 def detect_boundary(answer: str) -> list[str]:

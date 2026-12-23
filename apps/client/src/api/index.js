@@ -69,3 +69,33 @@ export function fetchAiWelcome(spotId) {
 export function generateQuiz(spotId, options = {}) {
   return post('/ai/quiz', { spot_id: spotId }, options)
 }
+
+/** 会话历史列表（按最后消息时间倒序）。 */
+export function fetchAiConversations(params = {}, options = {}) {
+  return get('/ai/conversations', { page: 1, page_size: 20, ...params }, options)
+}
+
+/** 单个会话详情（含全部问答与引用/边界字段）。 */
+export function fetchAiConversation(conversationId, options = {}) {
+  return get(`/ai/conversations/${conversationId}`, null, options)
+}
+
+/** AI 个性化路线：{ interest, hours } → { title, summary, stops:[{spot,reason,stay_minutes}] }。 */
+export function generateRoutePlan(payload, options = {}) {
+  return post('/ai/route', payload, options)
+}
+
+/** AI 拍照识景：image 为压缩后的 JPEG/PNG data URL。 */
+export function recognizeSpot(image, options = {}) {
+  return post('/ai/vision', { image }, options)
+}
+
+// ---------- 研学小组任务 ----------
+
+export function joinStudyTask(code, options = {}) {
+  return post('/tasks/join', { code }, options)
+}
+
+export function fetchMyTasks(options = {}) {
+  return get('/tasks/mine', null, options)
+}

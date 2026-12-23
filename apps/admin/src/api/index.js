@@ -178,3 +178,32 @@ export function markAiLogBad(id, isBad) {
 export function fetchDashboard() {
   return request.get(API.adminDashboard)
 }
+
+// ---------------------------------------------------------------------------
+// 研学小组任务与学情看板
+// ---------------------------------------------------------------------------
+
+/** 小组任务分页（含派生学情进度）。@param {{page:number,page_size:number,status?:0|1|'',keyword?:string}} params */
+export function fetchTasks(params) {
+  return request.get(API.adminTasks, { params })
+}
+
+/** 新建小组任务（title、group_name、spot_ids、deadline）。 */
+export function createTask(data) {
+  return request.post(API.adminTasks, data)
+}
+
+/** 任务详情：每个点位完成人与成员进度。 */
+export function fetchTask(id) {
+  return request.get(API.adminTaskDetail(id))
+}
+
+/** 结束/恢复任务（0 已结束，1 进行中）。 */
+export function patchTaskStatus(id, status) {
+  return request.patch(API.adminTaskStatus(id), { status })
+}
+
+/** 删除小组任务（不删学生盖章记录）。 */
+export function deleteTask(id) {
+  return request.delete(API.adminTaskDetail(id))
+}

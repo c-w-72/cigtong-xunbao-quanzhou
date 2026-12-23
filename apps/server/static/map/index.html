@@ -40,6 +40,7 @@
     }
     .pin--target { background: #e76f51; width: 30px; height: 30px; margin-left: -15px; top: 3px; }
     .pin--target span { font-size: 14px; }
+    .pin--route { background: #1f7a6e; }
     .leaflet-tooltip.pin-tip {
       background: var(--navy); color: #ffffff; border: none; border-radius: 8px;
       padding: 4px 9px; font-size: 12px; font-weight: 700;
@@ -128,11 +129,27 @@
     .route-info__sub { color: var(--teal); font-size: 12px; font-weight: 600; }
     .route-dir { margin: 6px 0 0; font-size: 12px; color: #4b5563; }
     .route-note { margin-top: 4px; font-size: 11px; color: #b45309; line-height: 1.5; }
+    .rt-progress { height: 8px; margin: 6px 0 8px; border-radius: 999px; background: #ece7db; overflow: hidden; }
+    .rt-progress__bar { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #1f7a6e, #2a9d8f); }
+    .rt-stop { display: flex; align-items: center; gap: 9px; padding: 8px 0; border-bottom: 1px solid #f1ece1; }
+    .rt-stop__no { flex: none; width: 24px; height: 24px; line-height: 24px; text-align: center; border-radius: 50%; background: #ece7db; color: #6b7280; font-size: 12px; font-weight: 700; }
+    .rt-stop.is-done .rt-stop__no { background: #1f7a6e; color: #fff; }
+    .rt-stop.is-current .rt-stop__no { background: #e76f51; color: #fff; box-shadow: 0 0 0 3px rgba(231, 111, 81, 0.2); }
+    .rt-stop__body { flex: 1; min-width: 0; }
+    .rt-stop__name { color: #0b3c5d; font-size: 14px; font-weight: 700; }
+    .rt-stop__meta { display: block; margin-top: 1px; color: #9ca3af; font-size: 11px; line-height: 1.45; }
+    .rt-stop__badge { flex: none; color: #9ca3af; font-size: 11px; font-weight: 700; }
+    .rt-stop.is-done .rt-stop__badge { color: #1f7a6e; }
+    .rt-stop.is-current .rt-stop__badge { color: #e76f51; }
+    .btn--accent { background: #e76f51 !important; color: #ffffff !important; }
+    .rt-done { margin: 4px 0 2px; color: #1f7a6e; font-size: 14px; font-weight: 700; line-height: 1.5; }
+    .rt-hint { margin: 8px 0 2px; color: #9ca3af; font-size: 11px; line-height: 1.55; }
+    .route-back { margin: 9px 0 2px; padding: 7px 10px; border-radius: 9px; background: #eef4f1; color: #1f7a6e; font-size: 12px; font-weight: 700; text-align: center; cursor: pointer; }
     .actions { display: flex; gap: 8px; margin-top: 10px; }
     .btn {
       flex: 1; display: flex; align-items: center; justify-content: center;
       height: 40px; border-radius: 11px; font-size: 13px; font-weight: 700;
-      text-decoration: none; border: none; cursor: pointer;
+      text-decoration: none; border: none; cursor: pointer; font-family: inherit;
     }
     .btn--primary { background: var(--navy); color: #ffffff; }
     .btn--ghost { background: #ffffff; color: var(--navy); border: 1px solid #d8d2c4; }
@@ -196,6 +213,46 @@
       var params = new URLSearchParams(location.search)
       var initialTargetId = Number(params.get('spot_id') || 0)
       var noAuto = params.get('noauto') === '1'
+      var routeParam = (params.get('route') || '').trim()
+      var spotsParam = (params.get('spots') || '').trim()
+      var customTitle = (params.get('title') || 'AI 规划路线').trim()
+      var DEVICE_KEY = 'haisi_device_id'
+      var ROUTE_PRESETS = {
+        '海丝桥梁线': ['洛阳桥', '六胜塔', '江口码头', '石湖码头'],
+        '多元信仰线': ['开元寺', '清净寺', '天后宫', '真武庙'],
+        '古城生活线': ['蟳埔民俗村', '九日山祈风石刻']
+      }
+
+      function makeUuid() {
+        if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+          try { return crypto.randomUUID() } catch (error) { /* 继续走手工拼接 */ }
+        }
+        var bytes = new Uint8Array(16)
+        if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+          crypto.getRandomValues(bytes)
+        } else {
+          for (var i = 0; i < 16; i += 1) bytes[i] = Math.floor(Math.random() * 256)
+        }
+        bytes[6] = (bytes[6] & 0x0f) | 0x40
+        bytes[8] = (bytes[8] & 0x3f) | 0x80
+        var hex = Array.prototype.map.call(bytes, function (b) { return ('0' + b.toString(16)).slice(-2) })
+        return [hex.slice(0, 4).join(''), hex.slice(4, 6).join(''), hex.slice(6, 8).join(''),
+          hex.slice(8, 10).join(''), hex.slice(10, 16).join('')].join('-')
+      }
+
+      function ensureDeviceId() {
+        try {
+          var existing = localStorage.getItem(DEVICE_KEY)
+          if (existing) return existing
+          var created = makeUuid()
+          localStorage.setItem(DEVICE_KEY, created)
+          return created
+        } catch (error) {
+          return makeUuid()
+        }
+      }
+
+      var deviceId = ensureDeviceId()
 
       var map = L.map('map', { zoomControl: false, attributionControl: false }).setView([24.95, 118.65], 11)
       L.control.zoom({ position: 'topright' }).addTo(map)
@@ -231,6 +288,19 @@
       var locating = false
       var noticeTimer = null
       var geoWarned = false
+      var spotMarkersById = {}
+      var spotsById = {}
+      var checkinSpotIds = {}
+      var routePlan = null
+      var routeViewActive = false
+      var multiRouteLine = null
+      var multiRouteSeq = 0
+      var multiRouteMode = ''
+      var multiRouteDistance = 0
+      var multiRouteDuration = 0
+      var lastMultiPlanPos = null
+      var checkinBusy = false
+      var proximityNotified = {}
 
       function showNotice(text, ms) {
         var el = $('notice')
@@ -285,10 +355,10 @@
         return '约 ' + Math.floor(mins / 60) + ' 小时 ' + (mins % 60) + ' 分钟'
       }
 
-      function spotIcon(index) {
+      function spotIcon(label, modifier) {
         return L.divIcon({
           className: 'spot-pin-icon',
-          html: '<div class="pin"><span>' + (index + 1) + '</span></div>',
+          html: '<div class="pin' + (modifier ? ' ' + modifier : '') + '"><span>' + escapeHtml(String(label)) + '</span></div>',
           iconSize: [28, 36],
           iconAnchor: [14, 34],
           tooltipAnchor: [0, -28]
@@ -324,7 +394,10 @@
         spots.forEach(function (spot) {
           var chip = document.createElement('button')
           chip.type = 'button'
-          chip.className = 'chip' + (target && target.id === spot.id ? ' is-active' : '')
+          var active = routeViewActive && routePlan
+            ? routePlan.spotIds.indexOf(Number(spot.id)) >= 0
+            : (!routeViewActive && target && target.id === spot.id)
+          chip.className = 'chip' + (active ? ' is-active' : '')
           chip.textContent = spot.name
           chip.addEventListener('click', function () { selectSpot(spot) })
           wrap.appendChild(chip)
@@ -346,6 +419,16 @@
         map.fitBounds(bounds.pad(0.35), { maxZoom: 16 })
       }
 
+      function fitRouteBounds(bounds) {
+        // 底部卡片约占半个屏幕：给下方留出空间，保证所有站点都在可见地图区域
+        var bottom = Math.min(560, Math.round(window.innerHeight * 0.5))
+        map.fitBounds(bounds, {
+          paddingTopLeft: [14, 70],
+          paddingBottomRight: [14, bottom],
+          maxZoom: 15
+        })
+      }
+
       function sheetTitleHtml(kicker, title, meta) {
         return '<div class="sheet__kicker">' + escapeHtml(kicker) + '</div>' +
           '<div class="sheet__title">' + escapeHtml(title) + '</div>' +
@@ -357,6 +440,348 @@
           '<a class="btn btn--primary" href="/#/pages/spots/detail?id=' + spot.id + '">点位详情</a>' +
           '<a class="btn btn--ghost" href="/#/pages/checkin/checkin?id=' + spot.id + '">去盖章</a>' +
           '</div>'
+      }
+
+      function routeBackHtml() {
+        if (!routePlan || routeViewActive) return ''
+        return '<div class="route-back" data-act="back-route">← 返回「' + escapeHtml(routePlan.title) + '」多站路线</div>'
+      }
+
+      function getRouteSpots() {
+        if (!routePlan) return []
+        var list = []
+        routePlan.spotIds.forEach(function (id) {
+          var spot = spotsById[String(id)]
+          if (spot && !list.some(function (item) { return item.id === spot.id })) list.push(spot)
+        })
+        return list
+      }
+
+      function getNextRouteStop() {
+        var list = getRouteSpots()
+        for (var i = 0; i < list.length; i += 1) {
+          if (!checkinSpotIds[String(list[i].id)]) return list[i]
+        }
+        return null
+      }
+
+      function resetSpotMarkers() {
+        spots.forEach(function (spot, index) {
+          var marker = spotMarkersById[spot.id]
+          if (!marker) return
+          marker.setOpacity(1)
+          marker.setIcon(spotIcon(index + 1))
+        })
+      }
+
+      function enterRouteView() {
+        if (!routePlan) return
+        var stops = getRouteSpots()
+        if (!stops.length) {
+          routePlan = null
+          routeViewActive = false
+          updateSheetIdle()
+          return
+        }
+        if (routePlan.optimizeOrder && !routePlan.orderOptimized) {
+          stops = optimizeStopOrder(stops)
+          routePlan.spotIds = stops.map(function (spot) { return Number(spot.id) })
+          routePlan.orderOptimized = true
+        }
+        routeViewActive = true
+        routeSeq += 1
+        lastRouteKind = ''
+        if (routeLine) {
+          routeLine.remove()
+          routeLine = null
+        }
+        if (targetMarker) {
+          targetMarker.setOpacity(0)
+          targetMarker.unbindTooltip()
+        }
+        var inRoute = {}
+        stops.forEach(function (spot, index) {
+          inRoute[String(spot.id)] = true
+          var marker = spotMarkersById[spot.id]
+          if (marker) {
+            marker.setIcon(spotIcon(index + 1, 'pin--route'))
+            marker.setOpacity(1)
+          }
+        })
+        spots.forEach(function (spot) {
+          if (inRoute[String(spot.id)]) return
+          var marker = spotMarkersById[spot.id]
+          if (marker) marker.setOpacity(0.32)
+        })
+        renderChips()
+        var bounds = L.latLngBounds(stops.map(function (spot) { return [Number(spot.lat), Number(spot.lng)] }))
+        if (userPos) bounds.extend([userPos.lat, userPos.lng])
+        fitRouteBounds(bounds.pad(0.06))
+        multiRouteMode = ''
+        multiRouteDistance = 0
+        multiRouteDuration = 0
+        renderRouteSheet()
+        if (userPos) planMultiRoute()
+        notifyProximity()
+      }
+
+      function resolveRoutePlanFromParams() {
+        if (spotsParam) {
+          var ids = spotsParam.split(',').map(function (piece) { return Number(piece.trim()) })
+          var seen = {}
+          var valid = ids.filter(function (id) {
+            if (!id || seen[String(id)] || !spotsById[String(id)]) return false
+            seen[String(id)] = true
+            return true
+          })
+          if (valid.length) return { title: customTitle || 'AI 规划路线', spotIds: valid }
+        }
+        if (routeParam && ROUTE_PRESETS[routeParam]) {
+          var byName = {}
+          spots.forEach(function (spot) { byName[spot.name] = spot.id })
+          var presetIds = ROUTE_PRESETS[routeParam].map(function (name) { return byName[name] }).filter(function (id) { return id })
+          if (presetIds.length) return { title: routeParam, spotIds: presetIds, optimizeOrder: true }
+        }
+        return null
+      }
+
+      function optimizeStopOrder(stops) {
+        if (stops.length < 3) return stops
+        var remaining = stops.slice()
+        var ordered = [remaining.shift()]
+        while (remaining.length) {
+          var last = ordered[ordered.length - 1]
+          var bestIndex = 0
+          var bestDistance = Infinity
+          remaining.forEach(function (spot, index) {
+            var distance = haversine(last.lat, last.lng, spot.lat, spot.lng)
+            if (distance < bestDistance) {
+              bestDistance = distance
+              bestIndex = index
+            }
+          })
+          ordered.push(remaining.splice(bestIndex, 1)[0])
+        }
+        return ordered
+      }
+
+      function loadCheckinStatus() {
+        fetch('/api/checkins/mine?page_size=200', { headers: { 'X-Device-Id': deviceId } })
+          .then(function (response) {
+            return response.json().then(function (body) {
+              if (!response.ok || body.code !== 0) throw new Error(body.message || '记录加载失败')
+              return body.data.list || []
+            })
+          })
+          .then(function (list) {
+            var next = {}
+            list.forEach(function (item) {
+              if (item && item.spot_id) next[String(item.spot_id)] = true
+            })
+            checkinSpotIds = next
+            if (routeViewActive) renderRouteSheet()
+          })
+          .catch(function () { /* 记录加载失败按未打卡展示，不阻断地图 */ })
+      }
+
+      function renderRouteSheet() {
+        if (!routePlan) return
+        var stops = getRouteSpots()
+        if (!stops.length) {
+          routePlan = null
+          routeViewActive = false
+          fitAll()
+          updateSheetIdle()
+          return
+        }
+        var doneCount = stops.filter(function (spot) { return !!checkinSpotIds[String(spot.id)] }).length
+        var next = getNextRouteStop()
+        var pct = Math.round(doneCount / stops.length * 100)
+        var html = '<div class="sheet__kicker">研学路线 · 多站地图</div>' +
+          '<div class="sheet__title">' + escapeHtml(routePlan.title) + '</div>' +
+          '<div class="sheet__meta">共 ' + stops.length + ' 站 · 已点亮 ' + doneCount + ' 站（' + pct + '%）' + (routePlan.optimizeOrder ? ' · 已按顺路优化站点顺序' : '') + '</div>' +
+          '<div class="rt-progress"><div class="rt-progress__bar" style="width:' + pct + '%"></div></div>'
+        if (multiRouteMode === 'foot' || multiRouteMode === 'car') {
+          html += '<div class="route-info"><span class="route-info__main">' + formatDistance(multiRouteDistance) + '</span>' +
+            '<span class="route-info__sub">' + (multiRouteMode === 'car' ? '驾车路线' : (userPos ? '从我的位置出发的全程步行路线' : '各站之间的步行路线')) +
+            ' · ' + formatDuration(multiRouteDuration || 0) + '（路由估算）</span></div>'
+        } else if (multiRouteMode === 'loading') {
+          html += '<div class="route-info"><span class="route-info__main">正在规划整条路线…</span><span class="route-info__sub">失败时显示站间直线连线</span></div>'
+        } else if (multiRouteMode === 'straight') {
+          html += '<div class="route-info"><span class="route-info__main">直线合计 ' + formatDistance(multiRouteDistance) + '</span><span class="route-info__sub">路线服务暂不可用，已按顺序用虚线连接各站</span></div>'
+        }
+        if (!userPos) {
+          html += '<p class="sheet__text">点右上角「📍 我的位置」开启定位，可从你当前位置出发走完整条路线。</p>'
+        } else if (userPos.source === 'ip') {
+          html += '<p class="sheet__text">当前是网络 IP 城市级近似位置，路线仅供参考；开启精确定位后会自动刷新。</p>'
+        }
+        stops.forEach(function (spot, index) {
+          var done = !!checkinSpotIds[String(spot.id)]
+          var isNext = !!(next && next.id === spot.id)
+          var distText = ''
+          if (userPos) {
+            distText = ' · 距你约 ' + formatDistance(haversine(userPos.lat, userPos.lng, Number(spot.lat), Number(spot.lng)))
+          }
+          html += '<div class="rt-stop' + (done ? ' is-done' : '') + (isNext ? ' is-current' : '') + '">' +
+            '<span class="rt-stop__no">' + (done ? '✓' : String(index + 1)) + '</span>' +
+            '<div class="rt-stop__body"><div class="rt-stop__name">' + escapeHtml(spot.name) + '</div>' +
+            '<div class="rt-stop__meta">' + escapeHtml((spot.district || '') + ' · ' + (spot.category || '')) + distText + '</div></div>' +
+            '<span class="rt-stop__badge">' + (done ? '已点亮' : (isNext ? '下一站' : '未打卡')) + '</span></div>'
+        })
+        if (next) {
+          var nextDistance = userPos ? haversine(userPos.lat, userPos.lng, Number(next.lat), Number(next.lng)) : null
+          var canCheckin = userPos && userPos.source === 'gps' && nextDistance !== null && nextDistance <= 500
+          html += '<div class="actions">' +
+            '<a class="btn btn--primary" href="/#/pages/spots/detail?id=' + next.id + '">第 ' + (stops.indexOf(next) + 1) + ' 站：' + escapeHtml(next.name) + '</a>' +
+            (canCheckin
+              ? '<button class="btn btn--accent" type="button" data-act="checkin-next">' + (checkinBusy ? '打卡中…' : '✅ 到站打卡') + '</button>'
+              : '<a class="btn btn--ghost" href="/#/pages/checkin/checkin?id=' + next.id + '">去盖章页</a>') +
+            '</div>'
+          if (canCheckin) {
+            html += '<div class="route-dir">你已在「' + escapeHtml(next.name) + '」500 米内（约 ' + formatDistance(nextDistance) + '），可以一键到站打卡。</div>'
+          } else if (userPos && userPos.source === 'gps' && nextDistance !== null) {
+            html += '<div class="route-dir">距下一站约 ' + formatDistance(nextDistance) + '，进入 500 米内后可一键到站打卡；也可点到下一站详情查看讲解。</div>'
+          }
+        } else {
+          html += '<div class="rt-done">🎉 全线已点亮！把这份研学成果分享给老师和同学吧。</div>' +
+            '<div class="actions"><a class="btn btn--primary" href="/#/pages/passport/passport">去护照生成通关证书</a>' +
+            '<button class="btn btn--ghost" type="button" data-act="all">看全部研学点</button></div>'
+        }
+        html += '<div class="rt-hint">逐站打卡：组员的盖章进度会实时同步到这里；到达点位 500 米内可点「到站打卡」，全程仅作路线参考。</div>'
+        html += routeBackHtml()
+        $('sheetBody').innerHTML = html
+      }
+
+      function checkinNextStop() {
+        if (checkinBusy) return
+        var next = getNextRouteStop()
+        if (!next || !routePlan) return
+        if (!userPos) {
+          showNotice('请先点右上角「📍 我的位置」获取定位，再到站打卡', 3800)
+          return
+        }
+        if (userPos.source !== 'gps') {
+          showNotice('到站打卡需要手机 GPS 精确定位，请允许定位权限后再试', 4200)
+          return
+        }
+        checkinBusy = true
+        renderRouteSheet()
+        fetch('/api/checkins', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Device-Id': deviceId },
+          body: JSON.stringify({ spot_id: next.id, lat: userPos.lat, lng: userPos.lng })
+        })
+          .then(function (response) {
+            return response.json().then(function (body) { return { ok: response.ok, body: body } })
+          })
+          .then(function (result) {
+            checkinBusy = false
+            if (!result.ok || !result.body || result.body.code !== 0) {
+              showNotice((result.body && result.body.message) || '打卡失败，请进入 500 米内再试', 4800)
+              if (routeViewActive) renderRouteSheet()
+              return
+            }
+            checkinSpotIds[String(next.id)] = true
+            var remain = getNextRouteStop()
+            showNotice('✅「' + next.name + '」到站打卡成功！' + (remain ? '下一站：' + remain.name + '，继续加油！' : '全线已点亮，去生成通关证书吧！'), 5200)
+            if (navigator.vibrate) { try { navigator.vibrate(120) } catch (error) { /* 忽略 */ } }
+            if (routeViewActive) {
+              renderRouteSheet()
+              notifyProximity()
+            }
+            loadCheckinStatus()
+          })
+          .catch(function () {
+            checkinBusy = false
+            showNotice('打卡请求失败，请检查网络后重试', 4200)
+            if (routeViewActive) renderRouteSheet()
+          })
+      }
+
+      function multiStraightDistance(points) {
+        var total = 0
+        for (var i = 1; i < points.length; i += 1) {
+          total += haversine(points[i - 1].lat, points[i - 1].lng, points[i].lat, points[i].lng)
+        }
+        return total
+      }
+
+      function applyMultiRoute(body, mode, seq) {
+        if (seq !== multiRouteSeq || !routeViewActive) return
+        var route = body && body.routes && body.routes[0]
+        if (!route || !route.geometry || !route.geometry.coordinates) throw new Error('empty multi route')
+        var latlngs = route.geometry.coordinates.map(function (c) { return [c[1], c[0]] })
+        if (multiRouteLine) {
+          multiRouteLine.setLatLngs(latlngs)
+          multiRouteLine.setStyle({ dashArray: null, weight: 6, opacity: 0.82 })
+        }
+        multiRouteMode = mode
+        multiRouteDistance = route.distance
+        multiRouteDuration = route.duration
+        renderRouteSheet()
+        var bounds = L.latLngBounds(latlngs)
+        if (userPos) bounds.extend([userPos.lat, userPos.lng])
+        fitRouteBounds(bounds.pad(0.06))
+        notifyProximity()
+      }
+
+      function planMultiRoute() {
+        if (!routePlan || !routeViewActive) return
+        var stops = getRouteSpots()
+        if (!stops.length) return
+        var points = []
+        if (userPos) points.push({ lat: userPos.lat, lng: userPos.lng })
+        stops.forEach(function (spot) { points.push({ lat: Number(spot.lat), lng: Number(spot.lng) }) })
+        if (points.length < 2) return
+        var seq = ++multiRouteSeq
+        lastMultiPlanPos = userPos ? { lat: userPos.lat, lng: userPos.lng } : null
+        var latlngs = points.map(function (point) { return [point.lat, point.lng] })
+        if (!multiRouteLine) {
+          multiRouteLine = L.polyline(latlngs, { color: '#2f7cf6', weight: 5, dashArray: '6 10', opacity: 0.7 }).addTo(map)
+        } else {
+          multiRouteLine.setLatLngs(latlngs)
+          multiRouteLine.setStyle({ color: '#2f7cf6', weight: 5, dashArray: '6 10', opacity: 0.7 })
+        }
+        multiRouteMode = 'loading'
+        multiRouteDistance = 0
+        multiRouteDuration = 0
+        renderRouteSheet()
+        var coords = points.map(function (point) { return point.lng.toFixed(6) + ',' + point.lat.toFixed(6) }).join(';')
+        var footUrl = 'https://routing.openstreetmap.de/routed-foot/route/v1/driving/' + coords +
+          '?overview=full&geometries=geojson&steps=false'
+        var carUrl = 'https://router.project-osrm.org/route/v1/driving/' + coords +
+          '?overview=full&geometries=geojson&steps=false'
+        fetchRouteJson(footUrl, 7000)
+          .then(function (body) { applyMultiRoute(body, 'foot', seq) })
+          .catch(function () {
+            if (seq !== multiRouteSeq) return
+            fetchRouteJson(carUrl, 5000)
+              .then(function (body) { applyMultiRoute(body, 'car', seq) })
+              .catch(function () {
+                if (seq !== multiRouteSeq || !routeViewActive) return
+                multiRouteMode = 'straight'
+                multiRouteDistance = multiStraightDistance(points)
+                multiRouteDuration = multiRouteDistance / 80 * 60
+                if (multiRouteLine) multiRouteLine.setStyle({ color: '#2f7cf6', weight: 4, dashArray: '6 10', opacity: 0.7 })
+                renderRouteSheet()
+              })
+          })
+      }
+
+      function notifyProximity() {
+        if (!userPos || userPos.source !== 'gps') return
+        var focus = routeViewActive && routePlan ? getNextRouteStop() : (target && !routeViewActive ? target : null)
+        if (!focus) return
+        var meters = haversine(userPos.lat, userPos.lng, Number(focus.lat), Number(focus.lng))
+        var key = String(focus.id)
+        if (meters <= 150 && !proximityNotified[key + ':arrive']) {
+          proximityNotified[key + ':arrive'] = true
+          showNotice('🎉 已到达「' + focus.name + '」附近（约 ' + Math.round(meters) + ' 米），' + (routeViewActive ? '可以点「到站打卡」啦！' : '可以盖章啦！'), 5200)
+          if (navigator.vibrate) { try { navigator.vibrate(120) } catch (error) { /* 忽略 */ } }
+        } else if (meters <= 500 && !proximityNotified[key + ':near']) {
+          proximityNotified[key + ':near'] = true
+          showNotice('📌 快到了：距「' + focus.name + '」约 ' + Math.round(meters) + ' 米，500 米内可盖章', 4200)
+        }
       }
 
       function updateSheetIdle() {
@@ -381,7 +806,7 @@
         $('sheetBody').innerHTML =
           sheetTitleHtml('目的地', target.name, [target.district, target.category].filter(Boolean).join(' · ')) +
           '<p class="sheet__text">已选中这个点位。点右上角「📍 我的位置」开启定位，即可显示你的位置、距离与步行路线。</p>' +
-          detailActions(target)
+          detailActions(target) + routeBackHtml()
       }
 
       function renderSheetRoute(mode) {
@@ -410,10 +835,19 @@
           '<span class="route-info__sub">' + escapeHtml(infoSub) + '</span></div>' +
           '<div class="route-dir">🧭 目的地在你的 <b>' + directionName(b) + '</b>方向 · 直线 ' + formatDistance(straight) + '</div>' +
           posTip +
-          detailActions(target)
+          detailActions(target) + routeBackHtml()
       }
 
       function selectSpot(spot) {
+        if (routeViewActive) {
+          routeViewActive = false
+          multiRouteSeq += 1
+          if (multiRouteLine) {
+            multiRouteLine.remove()
+            multiRouteLine = null
+          }
+          resetSpotMarkers()
+        }
         target = spot
         if (!targetMarker) {
           targetMarker = L.marker([Number(spot.lat), Number(spot.lng)], {
@@ -424,6 +858,7 @@
         }
         targetMarker.unbindTooltip()
         targetMarker.bindTooltip(spot.name, { permanent: true, direction: 'top', offset: [0, -32], className: 'pin-tip' })
+        if (targetMarker.setOpacity) targetMarker.setOpacity(1)
         renderChips()
         if (userPos) {
           fitBoth()
@@ -540,6 +975,20 @@
           accuracyCircle.setLatLng([lat, lng]).setRadius(Math.max(accuracy, 25))
           accuracyCircle.setStyle({ color: '#2f7cf6', fillColor: '#2f7cf6', fillOpacity: 0.12 })
         }
+        if (routeViewActive && routePlan) {
+          if (wasSource !== 'gps') {
+            planMultiRoute()
+            renderRouteSheet()
+            showNotice(wasSource === 'ip'
+              ? 'GPS 定位成功，已从网络定位切换到精确定位（约 ±' + Math.round(accuracy) + ' 米）'
+              : '已定位到你的位置（精度约 ±' + Math.round(accuracy) + ' 米）', 3400)
+          } else {
+            renderRouteSheet()
+            if (!lastMultiPlanPos || haversine(lastMultiPlanPos.lat, lastMultiPlanPos.lng, lat, lng) > 40) planMultiRoute()
+          }
+          notifyProximity()
+          return
+        }
         if (wasSource !== 'gps') {
           if (target) {
             fitBoth()
@@ -561,6 +1010,7 @@
         } else {
           updateSheetIdle()
         }
+        notifyProximity()
       }
 
       function applyIpPosition(lat, lng, city, region) {
@@ -583,6 +1033,13 @@
         var btn = $('locBtn')
         btn.disabled = false
         btn.textContent = '📍 重试 GPS 定位'
+        if (routeViewActive && routePlan) {
+          planMultiRoute()
+          renderRouteSheet()
+          showNotice('已通过网络 IP 定位到' + (city || '大致位置') + '（城市级近似，非 GPS）；允许定位权限可获得精确位置', 5200)
+          notifyProximity()
+          return
+        }
         if (target) {
           fitBoth()
           planRoute()
@@ -623,7 +1080,8 @@
             btn.disabled = false
             btn.textContent = '📍 重试定位'
             showNotice((reason || '定位不可用') + '，网络定位也暂不可用。请确认允许定位权限并使用 HTTPS；电脑请在系统设置中开启定位后重试', 5600)
-            if (target) updateSheetNoUser()
+            if (routeViewActive && routePlan) renderRouteSheet()
+            else if (target) updateSheetNoUser()
             else updateSheetIdle()
           })
       }
@@ -702,14 +1160,22 @@
           })
           .then(function (list) {
             spots = list
+            spotsById = {}
             spots.forEach(function (spot, index) {
+              spotsById[String(spot.id)] = spot
               var marker = L.marker([Number(spot.lat), Number(spot.lng)], {
-                icon: spotIcon(index), title: spot.name
+                icon: spotIcon(index + 1), title: spot.name
               }).addTo(map)
+              spotMarkersById[spot.id] = marker
               marker.on('click', function () { selectSpot(spot) })
             })
             renderChips()
-            if (initialTargetId) {
+            loadCheckinStatus()
+            var planFromParams = resolveRoutePlanFromParams()
+            if (planFromParams) {
+              routePlan = planFromParams
+              enterRouteView()
+            } else if (initialTargetId) {
               var found = spots.filter(function (s) { return Number(s.id) === initialTargetId })[0]
               if (found) {
                 selectSpot(found)
@@ -736,11 +1202,33 @@
       $('locBtn').addEventListener('click', locateMe)
       $('allBtn').addEventListener('click', function () {
         routeSeq += 1
+        multiRouteSeq += 1
+        if (routePlan) {
+          routePlan = null
+          routeViewActive = false
+          if (multiRouteLine) {
+            multiRouteLine.remove()
+            multiRouteLine = null
+          }
+          if (targetMarker) {
+            targetMarker.remove()
+            targetMarker = null
+          }
+          target = null
+          resetSpotMarkers()
+          renderChips()
+          updateSheetIdle()
+        }
         fitAll()
       })
       $('sheetBody').addEventListener('click', function (event) {
-        var btn = event.target.closest ? event.target.closest('[data-act="route"]') : null
-        if (btn) planRoute()
+        var el = event.target.closest ? event.target.closest('[data-act]') : null
+        if (!el) return
+        var act = el.getAttribute('data-act')
+        if (act === 'route') planRoute()
+        else if (act === 'checkin-next') checkinNextStop()
+        else if (act === 'back-route') enterRouteView()
+        else if (act === 'all') $('allBtn').click()
       })
 
       loadSpots()

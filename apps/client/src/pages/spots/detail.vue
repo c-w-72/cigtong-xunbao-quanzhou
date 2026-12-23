@@ -40,8 +40,27 @@
 
       <view class="section">
         <text class="section__title">讲解词 · {{ guides.length }} 条</text>
-        <view v-for="guide in guides" :key="guide.id" class="guide">
-          <text class="guide__title">{{ guide.title }}</text>
+        <view v-if="guides.length" class="guide-tools">
+          <view class="guide-tools__play" :class="{ 'guide-tools__play--on': continuous }" @click="toggleContinuous">
+            {{ continuous ? '⏹ 停止连播' : '▶ 连续播放' }}
+          </view>
+          <view class="guide-tools__rates">
+            <text class="guide-tools__label">倍速</text>
+            <text
+              v-for="item in RATE_OPTIONS"
+              :key="item"
+              class="rate-chip"
+              :class="{ 'rate-chip--on': rate === item }"
+              @click="changeRate(item)"
+            >{{ item }}x</text>
+          </view>
+        </view>
+        <text v-if="continuous" class="guide-tools__hint">连续播放中 · 自动播下一段 · 当前 {{ currentGuideNo > 0 ? currentGuideNo : 1 }}/{{ guides.length }}</text>
+        <view v-for="guide in guides" :key="guide.id" class="guide" :class="{ 'guide--playing': speakingKey === `guide-${guide.id}` }">
+          <view class="guide__head">
+            <text class="guide__title">{{ guide.title }}</text>
+            <text v-if="speakingKey === `guide-${guide.id}`" class="guide__live">▶ 正在讲解</text>
+          </view>
           <text class="guide__content">{{ guide.content }}</text>
           <view class="guide__foot">
             <text class="guide__source">来源：{{ guide.source || '公开资料' }}</text>
@@ -79,7 +98,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { addFavorite, fetchSpotDetail, removeFavorite } from '../../api/index.js'
 import { findRouteBySpot } from '../../config/routes.js'
@@ -93,6 +112,71 @@ const route = ref(null)
 const state = ref('loading')
 const errorText = ref('')
 const speakingKey = ref('')
+const continuous = ref(false)
+const rate = ref(1)
+const RATE_OPTIONS = [1, 1.25, 1.5]
+let readToken = 0
+
+const currentGuideIndex = computed(() =>
+  guides.value.findIndex((guide) => `guide-${guide.id}` === speakingKey.value)
+)
+const currentGuideNo = computed(() => currentGuideIndex.value + 1)
+
+function stopReading() {
+  readToken += 1
+  continuous.value = false
+  stopSpeaking()
+  speakingKey.value = ''
+}
+
+function playGuideAt(index) {
+  const guide = guides.value[index]
+  if (!guide) return
+  readToken += 1
+  const token = readToken
+  const key = `guide-${guide.id}`
+  speakingKey.value = key
+  speakText(guide.content, {
+    rate: rate.value,
+    onEnd: () => {
+      if (token !== readToken || speakingKey.value !== key) return
+      if (continuous.value && index + 1 < guides.value.length) {
+        playGuideAt(index + 1)
+        return
+      }
+      if (continuous.value) {
+        continuous.value = false
+        uni.showToast({ title: '全部讲解已连续播完', icon: 'none' })
+      }
+      speakingKey.value = ''
+    },
+    onError: (message) => {
+      if (token !== readToken) return
+      continuous.value = false
+      speakingKey.value = ''
+      uni.showToast({ title: String(message || '朗读失败').slice(0, 40), icon: 'none' })
+    }
+  })
+}
+
+function toggleContinuous() {
+  if (continuous.value) {
+    stopReading()
+    return
+  }
+  if (!guides.value.length) return
+  continuous.value = true
+  const start = currentGuideIndex.value >= 0 ? currentGuideIndex.value : 0
+  playGuideAt(start)
+}
+
+function changeRate(value) {
+  if (rate.value === value) return
+  rate.value = value
+  if (speakingKey.value && currentGuideIndex.value >= 0) {
+    playGuideAt(currentGuideIndex.value)
+  }
+}
 
 async function load() {
   state.value = 'loading'
@@ -137,15 +221,13 @@ function goAi() {
 }
 
 function goQuiz() {
-  stopSpeaking()
-  speakingKey.value = ''
+  stopReading()
   uni.navigateTo({ url: `/pages/quiz/quiz?spot_id=${spotId.value}` })
 }
 
 function goAr() {
   if (typeof window !== 'undefined' && window.location) {
-    stopSpeaking()
-    speakingKey.value = ''
+    stopReading()
     window.location.href = `/static/ar/index.html?spot_id=${spotId.value}`
     return
   }
@@ -154,8 +236,7 @@ function goAr() {
 
 function goMap() {
   if (typeof window !== 'undefined' && window.location) {
-    stopSpeaking()
-    speakingKey.value = ''
+    stopReading()
     window.location.href = `/static/map/index.html?spot_id=${spotId.value}`
     return
   }
@@ -165,20 +246,14 @@ function goMap() {
 function readGuide(guide) {
   const key = `guide-${guide.id}`
   if (speakingKey.value === key) {
+    readToken += 1
+    continuous.value = false
     stopSpeaking()
     speakingKey.value = ''
     return
   }
-  speakingKey.value = key
-  speakText(guide.content, {
-    onEnd: () => {
-      if (speakingKey.value === key) speakingKey.value = ''
-    },
-    onError: (message) => {
-      if (speakingKey.value === key) speakingKey.value = ''
-      uni.showToast({ title: String(message || '朗读失败').slice(0, 40), icon: 'none' })
-    }
-  })
+  const index = guides.value.findIndex((item) => item.id === guide.id)
+  if (index >= 0) playGuideAt(index)
 }
 
 onLoad((query) => {
@@ -197,13 +272,11 @@ onShow(() => {
 })
 
 onUnload(() => {
-  stopSpeaking()
-  speakingKey.value = ''
+  stopReading()
 })
 
 onHide(() => {
-  stopSpeaking()
-  speakingKey.value = ''
+  stopReading()
 })
 </script>
 
@@ -368,11 +441,85 @@ onHide(() => {
   margin-bottom: 10px;
 }
 
+.guide-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.guide-tools__play {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #0b3c5d;
+  color: #f7f3ea;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.guide-tools__play--on {
+  background: #e76f51;
+}
+
+.guide-tools__rates {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.guide-tools__label {
+  color: #9ca3af;
+  font-size: 11px;
+}
+
+.rate-chip {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid #e5e0d5;
+  color: #4b5563;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.rate-chip--on {
+  background: #1f7a6e;
+  border-color: #1f7a6e;
+  color: #fff;
+}
+
+.guide-tools__hint {
+  display: block;
+  margin-bottom: 8px;
+  color: #1f7a6e;
+  font-size: 11px;
+}
+
 .guide {
   padding: 14px;
   background: #fff;
   border-radius: 12px;
   margin-bottom: 10px;
+}
+
+.guide--playing {
+  background: #fffaf5;
+  box-shadow: 0 0 0 2px rgba(231, 111, 81, 0.25);
+}
+
+.guide__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.guide__live {
+  flex-shrink: 0;
+  color: #e76f51;
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .guide__title {

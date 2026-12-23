@@ -131,3 +131,130 @@ def set_bad(log_id: int, is_bad: int) -> int:
 def exists(log_id: int) -> bool:
     """判断记录是否存在，标差评前用它给 404。"""
     return bool(fetch_value("SELECT 1 FROM chat_log WHERE id = %s", (log_id,)))
+
+
+# ---------------------------------------------------------------------------
+# 学生会话历史（v1.5）：复用既有 chat_log.conversation_id 分组，不新增表
+# ---------------------------------------------------------------------------
+
+
+def _spot_name(spot_id: int | None) -> str | None:
+    """补一个点位名给会话列表；点位已删除时返回 None，不抛错。"""
+    if spot_id is None:
+        return None
+    row = fetch_one("SELECT name FROM scenic_spot WHERE id = %s", (spot_id,))
+    return row["name"] if row else None
+
+
+def list_sessions(user_id: int, page: int = 1, page_size: int = 20) -> tuple[list[dict], int]:
+    """按 conversation_id 汇总本设备的会话（标题取第一问，时间倒序）。
+
+    只查当前 user_id 的记录，天然隔离其他设备的会话；没有记录的方向调用方给 404。
+    """
+    total = int(
+        fetch_value(
+            "SELECT COUNT(DISTINCT conversation_id) AS c FROM chat_log WHERE user_id = %s",
+            (user_id,),
+            0,
+        )
+        or 0
+    )
+    if total == 0:
+        return [], 0
+    offset = (page - 1) * page_size
+    rows = fetch_all(
+        "SELECT conversation_id, COUNT(*) AS turns, MIN(id) AS first_id, MAX(id) AS last_id, "
+        "       MAX(create_time) AS last_time "
+        "FROM chat_log WHERE user_id = %s "
+        "GROUP BY conversation_id ORDER BY last_time DESC, last_id DESC LIMIT %s OFFSET %s",
+        (user_id, page_size, offset),
+    )
+    items: list[dict] = []
+    for row in rows:
+        first = fetch_one(
+            "SELECT question, answer, provider, model, error_msg, create_time, spot_id "
+            "FROM chat_log WHERE id = %s",
+            (row["first_id"],),
+        )
+        spot_row = fetch_one(
+            "SELECT spot_id FROM chat_log WHERE user_id = %s AND conversation_id = %s "
+            "AND spot_id IS NOT NULL ORDER BY id DESC LIMIT 1",
+            (user_id, row["conversation_id"]),
+        )
+        spot_id = int(spot_row["spot_id"]) if spot_row else None
+        title = str((first or {}).get("question") or "（空问题）").strip().replace("\n", " ")
+        items.append(
+            {
+                "conversation_id": row["conversation_id"],
+                "title": title[:60],
+                "turns": int(row["turns"]),
+                "spot_id": spot_id,
+                "spot_name": _spot_name(spot_id),
+                "first_time": fmt_time(first["create_time"]) if first else None,
+                "last_time": fmt_time(row["last_time"]),
+                "provider": (first or {}).get("provider") or "",
+                "model": (first or {}).get("model") or "",
+                "has_error": bool(
+                    fetch_value(
+                        "SELECT 1 FROM chat_log WHERE conversation_id = %s AND user_id = %s "
+                        "AND error_msg <> '' LIMIT 1",
+                        (row["conversation_id"], user_id),
+                    )
+                ),
+            }
+        )
+    return items, total
+
+
+def get_session(user_id: int, conversation_id: str) -> dict | None:
+    """取某个会话的全部消息（只限当前设备）；找不到返回 None。"""
+    rows = fetch_all(
+        "SELECT c.id, c.spot_id, s.name AS spot_name, c.question, c.answer, c.provider, "
+        "       c.model, c.is_bad, c.error_msg, c.create_time "
+        "FROM chat_log c LEFT JOIN scenic_spot s ON s.id = c.spot_id "
+        "WHERE c.user_id = %s AND c.conversation_id = %s ORDER BY c.id ASC",
+        (user_id, conversation_id),
+    )
+    if not rows:
+        return None
+    messages = []
+    spot_id = None
+    spot_name = None
+    for row in rows:
+        if row["spot_id"] is not None:
+            spot_id = int(row["spot_id"])
+            spot_name = row["spot_name"]
+        messages.append(
+            {
+                "id": int(row["id"]),
+                "question": row["question"],
+                "answer": row["answer"],
+                "provider": row["provider"],
+                "model": row["model"],
+                "is_bad": int(row["is_bad"]),
+                "error": bool(row["error_msg"]),
+                "create_time": fmt_time(row["create_time"]),
+            }
+        )
+    first_q = str(rows[0]["question"] or "").strip()
+    return {
+        "conversation_id": conversation_id,
+        "title": first_q[:60],
+        "turns": len(messages),
+        "spot_id": spot_id,
+        "spot_name": spot_name,
+        "first_time": fmt_time(rows[0]["create_time"]),
+        "last_time": fmt_time(rows[-1]["create_time"]),
+        "messages": messages,
+    }
+
+
+def recent_history(user_id: int, conversation_id: str, limit: int = 4) -> list[dict]:
+    """取当前会话最近 limit 轮成功的问答（按时间正序），供大模型多轮上下文使用。"""
+    rows = fetch_all(
+        "SELECT question, answer FROM chat_log WHERE user_id = %s AND conversation_id = %s "
+        "AND error_msg = '' AND answer <> '' ORDER BY id DESC LIMIT %s",
+        (user_id, conversation_id, limit),
+    )
+    rows.reverse()
+    return [{"question": str(r["question"]), "answer": str(r["answer"])} for r in rows]

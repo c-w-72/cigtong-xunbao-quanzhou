@@ -32,6 +32,24 @@
       }
     },
     {
+      "path": "pages/route/plan",
+      "style": {
+        "navigationBarTitleText": "AI 个性化路线"
+      }
+    },
+    {
+      "path": "pages/vision/vision",
+      "style": {
+        "navigationBarTitleText": "拍照识景"
+      }
+    },
+    {
+      "path": "pages/tasks/tasks",
+      "style": {
+        "navigationBarTitleText": "小组研学任务"
+      }
+    },
+    {
       "path": "pages/passport/passport",
       "style": {
         "navigationBarTitleText": "研学护照"

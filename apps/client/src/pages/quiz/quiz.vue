@@ -68,6 +68,7 @@ import { computed, ref } from 'vue'
 import { onLoad, onUnload } from '@dcloudio/uni-app'
 import { generateQuiz } from '../../api/index.js'
 import { stopSpeaking } from '../../utils/voice.js'
+import { recordQuizAttempt } from '../../utils/quizStats.js'
 
 const spotId = ref(0)
 const spotName = ref('')
@@ -79,6 +80,8 @@ const letters = ['A', 'B', 'C', 'D']
 
 // 递增请求序号：连续点「再测一组」时丢弃晚到的旧响应
 let reqSeq = 0
+// 每一轮（一次生成）只记一次成绩，避免重复点击或重复渲染把次数记多
+let recordedRound = 0
 
 const answered = computed(() => questions.value.filter((item) => item.picked >= 0).length)
 const correctCount = computed(
@@ -111,6 +114,17 @@ function choose(qi, oi) {
   const item = questions.value[qi]
   if (!item || item.picked >= 0) return
   item.picked = oi
+  if (questions.value.length && questions.value.every((question) => question.picked >= 0)) {
+    if (recordedRound !== round.value) {
+      recordedRound = round.value
+      recordQuizAttempt({
+        spotId: spotId.value,
+        spotName: spotName.value,
+        correct: correctCount.value,
+        total: questions.value.length
+      })
+    }
+  }
 }
 
 function optionClass(item, oi) {

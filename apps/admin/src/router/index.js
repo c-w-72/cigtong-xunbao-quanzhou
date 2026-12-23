@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 管理端路由表与全局守卫。
  *
  * 职责：声明登录页、后台布局下的页面、403/404，并统一处理标题、登录校验与首次资料拉取。
@@ -61,6 +61,12 @@ const routes = [
         name: 'ai-logs',
         component: () => import('../views/ai/AiLogsView.vue'),
         meta: { title: 'AI 记录', requiresAuth: true }
+      },
+      {
+        path: 'tasks',
+        name: 'tasks',
+        component: () => import('../views/tasks/TasksView.vue'),
+        meta: { title: '小组任务', requiresAuth: true }
       }
     ]
   },

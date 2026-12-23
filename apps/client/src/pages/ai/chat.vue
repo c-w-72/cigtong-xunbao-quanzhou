@@ -23,6 +23,13 @@
           @click="useSuggestion(q)"
         >{{ q }}</text>
       </view>
+      <view class="session-bar">
+        <text class="session-bar__state">{{ conversationId ? `多轮对话中 · 已进行 ${turnCount} 轮，可继续追问` : '新会话 · 可连续追问，上下文自动带入' }}</text>
+        <view class="session-bar__actions">
+          <text class="session-bar__btn" @click="newConversation">＋ 新会话</text>
+          <text class="session-bar__btn" @click="openHistory">🕘 历史会话</text>
+        </view>
+      </view>
     </view>
 
     <view class="messages">
@@ -65,13 +72,41 @@
       <button v-if="!streaming" class="composer__btn" :disabled="recording || transcribing" @click="send">发送</button>
       <button v-else class="composer__btn composer__btn--stop" @click="stop">停止</button>
     </view>
+
+    <view v-if="historyOpen" class="history-mask" @click="historyOpen = false">
+      <view class="history-panel" @click.stop>
+        <view class="history-panel__head">
+          <text class="history-panel__title">🕘 会话历史</text>
+          <text class="history-panel__close" @click="historyOpen = false">关闭</text>
+        </view>
+        <text class="history-panel__sub">同一会话会记住上文，可连续追问；点一条可恢复对话（仅显示本设备的记录）。</text>
+        <view v-if="historyLoading" class="history-empty">加载中…</view>
+        <view v-else-if="historyError" class="history-empty">
+          {{ historyError }}
+          <text class="history-retry" @click="loadConversations">重试</text>
+        </view>
+        <view v-else-if="!conversations.length" class="history-empty">还没有历史会话，先问问小导游吧。</view>
+        <view v-else class="history-list">
+          <view
+            v-for="item in conversations"
+            :key="item.conversation_id"
+            class="history-item"
+            :class="{ 'history-item--active': item.conversation_id === conversationId }"
+            @click="resumeConversation(item)"
+          >
+            <text class="history-item__title">{{ item.title }}</text>
+            <text class="history-item__meta">{{ item.turns }} 问 · {{ (item.last_time || '').slice(5, 16) }}{{ item.spot_name ? ` · ${item.spot_name}` : '' }}</text>
+          </view>
+        </view>
+      </view>
+    </view>
   </view>
 </template>
 
 <script setup>
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { onHide, onLoad, onUnload } from '@dcloudio/uni-app'
-import { fetchAiWelcome } from '../../api/index.js'
+import { fetchAiConversation, fetchAiConversations, fetchAiWelcome } from '../../api/index.js'
 import { BASE_URL } from '../../utils/request.js'
 import { getDeviceId } from '../../utils/device.js'
 import { createPcmRecorder, speakText, stopSpeaking, transcribePcm } from '../../utils/voice.js'
@@ -85,6 +120,13 @@ const recording = ref(false)
 const transcribing = ref(false)
 const voiceHint = ref('')
 const speakingKey = ref('')
+const conversationId = ref('')
+const historyOpen = ref(false)
+const historyLoading = ref(false)
+const historyError = ref('')
+const conversations = ref([])
+
+const turnCount = computed(() => messages.value.filter((item) => item.role === 'user').length)
 
 let controller = null
 let requestTask = null
@@ -100,6 +142,76 @@ async function loadWelcome() {
     uni.setNavigationBarTitle({ title: data.spot_name ? `AI · ${data.spot_name}` : 'AI 小导游' })
   } catch (error) {
     welcome.welcome_text = error?.message || '欢迎语加载失败，仍然可以直接提问'
+  }
+}
+
+async function loadConversations() {
+  historyLoading.value = true
+  historyError.value = ''
+  try {
+    const data = await fetchAiConversations({ page_size: 20 }, { showError: false })
+    conversations.value = data.list || []
+  } catch (error) {
+    historyError.value = error?.message || '历史会话加载失败'
+  } finally {
+    historyLoading.value = false
+  }
+}
+
+function openHistory() {
+  historyOpen.value = true
+  loadConversations()
+}
+
+function newConversation() {
+  if (recording.value || transcribing.value) {
+    uni.showToast({ title: '请先结束语音输入', icon: 'none' })
+    return
+  }
+  if (streaming.value) stop()
+  stopSpeaking()
+  speakingKey.value = ''
+  conversationId.value = ''
+  messages.value = []
+  historyOpen.value = false
+  uni.showToast({ title: '已开启新会话', icon: 'none' })
+}
+
+async function resumeConversation(item) {
+  if (streaming.value || recording.value || transcribing.value) {
+    uni.showToast({ title: '请先等待当前回答结束或停止录音', icon: 'none' })
+    return
+  }
+  historyLoading.value = true
+  historyError.value = ''
+  try {
+    const data = await fetchAiConversation(item.conversation_id, { showError: false })
+    stopSpeaking()
+    speakingKey.value = ''
+    conversationId.value = data.conversation_id || item.conversation_id
+    const loaded = []
+    ;(data.messages || []).forEach((message) => {
+      loaded.push({ role: 'user', content: message.question })
+      loaded.push({
+        role: 'assistant',
+        content: message.answer || '',
+        pending: false,
+        error: message.error ? '（这一轮当时未完整生成，以上为已保存内容）' : '',
+        citations: message.citations || [],
+        boundary: message.boundary || [],
+        logId: message.id
+      })
+    })
+    messages.value = loaded
+    if ((data.spot_id || 0) !== spotId.value) {
+      spotId.value = data.spot_id || 0
+      loadWelcome()
+    }
+    historyOpen.value = false
+  } catch (error) {
+    historyError.value = error?.message || '会话加载失败'
+  } finally {
+    historyLoading.value = false
   }
 }
 
@@ -234,6 +346,7 @@ function handleFrame(frame, assistant) {
   if (frame.event === 'meta') {
     assistant.citations = Array.isArray(payload.citations) ? payload.citations : []
     assistant.spotName = payload.spot_name || ''
+    if (payload.conversation_id) conversationId.value = payload.conversation_id
   } else if (frame.event === 'delta') {
     assistant.content += payload.content || ''
   } else if (frame.event === 'done') {
@@ -328,6 +441,7 @@ async function send() {
 
   const payload = { question: text, stream: true }
   if (spotId.value) payload.spot_id = spotId.value
+  if (conversationId.value) payload.conversation_id = conversationId.value
 
   try {
     if (typeof fetch === 'function') {
@@ -590,5 +704,134 @@ onHide(() => {
 
 .composer__btn--stop {
   background: #e76f51;
+}
+
+.session-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #ece7db;
+}
+
+.session-bar__state {
+  flex: 1;
+  min-width: 160px;
+  color: #6b7280;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.session-bar__actions {
+  display: flex;
+  gap: 8px;
+}
+
+.session-bar__btn {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #eef4f1;
+  color: #0b3c5d;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.history-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(11, 32, 45, 0.55);
+}
+
+.history-panel {
+  width: 100%;
+  max-height: 72vh;
+  padding: 18px 18px 26px;
+  box-sizing: border-box;
+  border-radius: 20px 20px 0 0;
+  background: #fffdf9;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+}
+
+.history-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.history-panel__title {
+  color: #0b3c5d;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.history-panel__close {
+  color: #6b7280;
+  font-size: 13px;
+  padding: 4px 6px;
+}
+
+.history-panel__sub {
+  color: #9ca3af;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.history-empty {
+  padding: 26px 0;
+  color: #9ca3af;
+  font-size: 13px;
+  text-align: center;
+}
+
+.history-retry {
+  color: #1f7a6e;
+  font-weight: 700;
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.history-item {
+  padding: 11px 12px;
+  border: 1px solid #ece7db;
+  border-radius: 12px;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.history-item--active {
+  border-color: #1f7a6e;
+  background: #eef4f1;
+}
+
+.history-item__title {
+  color: #0b3c5d;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.5;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.history-item__meta {
+  color: #9ca3af;
+  font-size: 11px;
 }
 </style>

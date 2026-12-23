@@ -53,10 +53,11 @@ export function stopSpeaking() {
 /**
  * 朗读一段文本：先走服务端讯飞 TTS，失败退回浏览器语音。
  * @param {string} text 要朗读的文本
- * @param {{ onEnd?: () => void, onError?: (message: string) => void }} [handlers]
+ * @param {{ onEnd?: () => void, onError?: (message: string) => void, rate?: number }} [handlers]
  */
 export function speakText(text, handlers = {}) {
   const content = String(text || '').trim()
+  const rate = Math.min(2, Math.max(0.5, Number(handlers.rate) || 1))
   if (!content) {
     if (handlers.onError) handlers.onError('没有可朗读的内容')
     return
@@ -95,7 +96,7 @@ export function speakText(text, handlers = {}) {
     try {
       const utterance = new SpeechSynthesisUtterance(content)
       utterance.lang = 'zh-CN'
-      utterance.rate = 0.95
+      utterance.rate = Math.min(2, 0.95 * rate)
       utterance.onend = finish
       utterance.onerror = finish
       window.speechSynthesis.speak(utterance)
@@ -134,6 +135,7 @@ export function speakText(text, handlers = {}) {
       if (mySession !== session) return null
       audioUrl = URL.createObjectURL(blob)
       audio = new Audio(audioUrl)
+      audio.playbackRate = rate
       audio.onended = finish
       audio.onerror = () => fallback('音频播放失败')
       return audio.play()

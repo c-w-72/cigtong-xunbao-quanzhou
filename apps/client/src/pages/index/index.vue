@@ -54,6 +54,24 @@
       </view>
     </view>
 
+    <view class="tools">
+      <view class="tool" @click="openRoutePlan">
+        <text class="tool__icon">🧭</text>
+        <text class="tool__title">AI 规划路线</text>
+        <text class="tool__sub">按兴趣和时间定制</text>
+      </view>
+      <view class="tool" @click="openVision">
+        <text class="tool__icon">📷</text>
+        <text class="tool__title">拍照识景</text>
+        <text class="tool__sub">拍一张认出研学点</text>
+      </view>
+      <view class="tool" @click="openTasks">
+        <text class="tool__icon">🎯</text>
+        <text class="tool__title">小组任务</text>
+        <text class="tool__sub">邀请码加入看进度</text>
+      </view>
+    </view>
+
     <view v-if="state === 'loading'" class="tip">正在加载点位…</view>
     <view v-else-if="state === 'error'" class="tip tip--error">
       <text>{{ errorText }}</text>
@@ -68,7 +86,14 @@
             <text class="route__title">{{ route.title }}</text>
             <text class="route__subtitle">{{ route.subtitle }}</text>
           </view>
-          <text class="route__count">{{ route.spots.length }} 站</text>
+          <view class="route__side">
+            <text class="route__count">{{ route.spots.length }} 站</text>
+            <text
+              v-if="route.id !== 'more' && route.spots.length"
+              class="route__map"
+              @click.stop="openRouteMap(route)"
+            >🗺 地图走这条线</text>
+          </view>
         </view>
 
         <view class="route__mission">
@@ -242,6 +267,26 @@ function goAi() {
 function openMap() {
   if (typeof window !== 'undefined' && window.location) {
     window.location.href = '/static/map/index.html'
+    return
+  }
+  uni.showToast({ title: '请在 H5 中打开研学地图', icon: 'none' })
+}
+
+function openRoutePlan() {
+  uni.navigateTo({ url: '/pages/route/plan' })
+}
+
+function openVision() {
+  uni.navigateTo({ url: '/pages/vision/vision' })
+}
+
+function openTasks() {
+  uni.navigateTo({ url: '/pages/tasks/tasks' })
+}
+
+function openRouteMap(route) {
+  if (typeof window !== 'undefined' && window.location) {
+    window.location.href = `/static/map/index.html?route=${encodeURIComponent(route.title)}`
     return
   }
   uni.showToast({ title: '请在 H5 中打开研学地图', icon: 'none' })
@@ -648,5 +693,63 @@ onShow(async () => {
     width: 390px;
     margin-left: -195px;
   }
+}
+
+.tools {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0 14px;
+}
+
+.tool {
+  flex: 1;
+  min-width: 0;
+  padding: 11px 8px;
+  border-radius: 14px;
+  background: #fff;
+  border: 1px solid #ece7db;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  text-align: center;
+  box-shadow: 0 3px 10px rgba(11, 60, 93, 0.05);
+}
+
+.tool__icon {
+  font-size: 18px;
+  line-height: 1.2;
+}
+
+.tool__title {
+  color: #0b3c5d;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tool__sub {
+  color: #9ca3af;
+  font-size: 10px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.route__side {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.route__map {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #eef4f1;
+  color: #1f7a6e;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
 }
 </style>

@@ -155,6 +155,7 @@ import {
   ArrowDown,
   ChatDotRound,
   Expand,
+  Flag,
   Fold,
   Location,
   Lock,
@@ -187,7 +188,8 @@ const menuItems = [
   { path: '/guides', title: '讲解词', icon: Reading },
   { path: '/users', title: '学生管理', icon: User },
   { path: '/checkins', title: '盖章记录', icon: Stamp },
-  { path: '/ai-logs', title: 'AI 记录', icon: ChatDotRound }
+  { path: '/ai-logs', title: 'AI 记录', icon: ChatDotRound },
+  { path: '/tasks', title: '小组任务', icon: Flag }
 ]
 
 // ---------- 顶栏交互 ----------

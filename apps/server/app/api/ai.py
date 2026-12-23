@@ -10,8 +10,11 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import logging
+import re
 from uuid import UUID, uuid4
 
 from flask import Blueprint, Response, request, stream_with_context
@@ -22,11 +25,16 @@ from ..errors import BizError
 from ..geo import valid_lat, valid_lng  # noqa: F401 - 保留给后续按坐标推荐点位
 from ..repositories import chat_logs
 from ..repositories import spots as spot_repo
-from ..response import ok
-from ..utils import json_body
+from ..response import ok, page_data
+from ..utils import json_body, page_args
 
 ai_bp = Blueprint("ai", __name__)
 logger = logging.getLogger(__name__)
+
+VISION_DATA_URL_RE = re.compile(r"^data:image/(jpeg|jpg|png|webp);base64,(.+)$", re.S | re.I)
+VISION_MAX_BYTES = 3 * 1024 * 1024
+ROUTE_MIN_HOURS = 1
+ROUTE_MAX_HOURS = 8
 
 GENERIC_SUGGESTIONS = [
     "这个点位为什么会被列入世界遗产？",
@@ -43,6 +51,40 @@ def _spot_context(spot_id: int | None) -> tuple[dict | None, list[dict]]:
     if not spot:
         raise BizError(404, "景点不存在或已下架")
     return spot, spot_repo.list_guides_all(spot_id)
+
+
+def _parse_conversation_id(raw: str) -> str:
+    """校验 UUID 格式的会话 id；不合法抛 400。"""
+    try:
+        return str(UUID(str(raw).strip()))
+    except (ValueError, AttributeError, TypeError) as exc:
+        raise BizError(
+            400, "参数错误", errors=[{"field": "conversation_id", "message": "必须是 UUID"}]
+        ) from exc
+
+
+def _citations_for_spot(spot_id: int | None) -> list[str]:
+    """给历史回答补引用标题（与当前 meta.citations 口径一致：前 3 条讲解词标题）。"""
+    if not spot_id:
+        return []
+    try:
+        return [guide["title"] for guide in spot_repo.list_guides_all(spot_id)[:3]]
+    except Exception:  # noqa: BLE001 - 历史展示失败不影响主流程
+        return []
+
+
+def _public_spot_fields(spot: dict) -> dict:
+    """路线/识景响应里内嵌的点位摘要（够前端展示与地图跳转即可）。"""
+    return {
+        "id": int(spot["id"]),
+        "name": spot["name"],
+        "district": spot["district"],
+        "category": spot["category"],
+        "lat": float(spot["lat"]),
+        "lng": float(spot["lng"]),
+        "image": spot.get("image") or "",
+        "summary": spot.get("summary") or "",
+    }
 
 
 @ai_bp.get("/ai/welcome")
@@ -102,15 +144,7 @@ def chat():
         )
 
     conversation_raw = str(data.get("conversation_id") or "").strip()
-    if conversation_raw:
-        try:
-            conversation_id = str(UUID(conversation_raw))
-        except ValueError as exc:
-            raise BizError(
-                400, "参数错误", errors=[{"field": "conversation_id", "message": "必须是 UUID"}]
-            ) from exc
-    else:
-        conversation_id = str(uuid4())
+    conversation_id = _parse_conversation_id(conversation_raw) if conversation_raw else str(uuid4())
 
     spot_id: int | None = None
     if data.get("spot_id") not in (None, ""):
@@ -129,7 +163,13 @@ def chat():
     user = current_user()
     ai.check_rate_limit(user["device_id"])
 
-    messages = ai.build_messages(question, spot, guides)
+    # 多轮：同一 conversation_id 下取本设备最近 4 轮成功问答作为上下文；无历史时与单轮等价
+    history = (
+        chat_logs.recent_history(user["id"], conversation_id, limit=ai.HISTORY_TURNS)
+        if conversation_raw
+        else []
+    )
+    messages = ai.build_messages(question, spot, guides, history=history)
     provider = ai.PROVIDER_NAME
     model = ai.model_name()
     user_id = user["id"]
@@ -258,6 +298,170 @@ def quiz():
             "spot_id": spot["id"],
             "spot_name": spot["name"],
             "questions": questions,
+        }
+    )
+
+
+@ai_bp.get("/ai/conversations")
+@device_required()
+def list_conversations():
+    """GET /api/ai/conversations：本设备的会话历史列表（按最后消息时间倒序）。"""
+    page, page_size = page_args(20)
+    user = current_user()
+    items, total = chat_logs.list_sessions(user["id"], page, page_size)
+    return ok(page_data(items, page, page_size, total))
+
+
+@ai_bp.get("/ai/conversations/<conversation_id>")
+@device_required()
+def get_conversation(conversation_id: str):
+    """GET /api/ai/conversations/{conversation_id}：会话详情（仅本人设备；不存在 404）。"""
+    cid = _parse_conversation_id(conversation_id)
+    user = current_user()
+    session = chat_logs.get_session(user["id"], cid)
+    if not session:
+        raise BizError(404, "会话不存在或已过期")
+    citations = _citations_for_spot(session.get("spot_id"))
+    for message in session["messages"]:
+        message["boundary"] = ai.detect_boundary(message.get("answer") or "")
+        message["citations"] = citations
+    return ok(session)
+
+
+@ai_bp.post("/ai/route")
+@device_required(write=True)
+def personalized_route():
+    """POST /api/ai/route：按兴趣与可支配时长生成个性化研学路线（不落库）。
+
+    校验顺序：设备头 400 → 停用 403 → 参数 400 → 未配置 503 → 限流 429（与 chat/quiz 共用）；
+    上游异常/JSON 不合法重试一次后 502。响应里回的每个 stop 都带后端补全的点位摘要。
+    """
+    data = json_body()
+    interest = str(data.get("interest") or "").strip()
+    errors: list[dict] = []
+    if not interest:
+        errors.append({"field": "interest", "message": "说说你的兴趣，例如古桥、拍照、寺庙"})
+    elif len(interest) > ai.ROUTE_MAX_INTEREST_LEN:
+        errors.append({"field": "interest", "message": f"不能超过 {ai.ROUTE_MAX_INTEREST_LEN} 个字符"})
+    raw_hours = data.get("hours", None)
+    hours: float | None = None
+    if raw_hours is None or isinstance(raw_hours, bool):
+        errors.append({"field": "hours", "message": "请选择 1—8 小时的可支配时长"})
+    else:
+        try:
+            hours = float(raw_hours)
+        except (TypeError, ValueError):
+            errors.append({"field": "hours", "message": "必须是 1—8 的数字"})
+        else:
+            if not ROUTE_MIN_HOURS <= hours <= ROUTE_MAX_HOURS:
+                errors.append({"field": "hours", "message": "只能在 1—8 小时之间"})
+    if errors:
+        raise BizError(400, "参数错误", errors=errors)
+    if not ai.configured():
+        raise BizError(503, "AI 服务未配置，请联系管理员补充模型密钥")
+
+    user = current_user()
+    ai.check_rate_limit(user["device_id"])
+    spots, _total = spot_repo.list_published(1, 100)
+    if len(spots) < ai.ROUTE_MIN_STOPS:
+        raise BizError(503, "当前可用的研学点位不足，暂时不能规划路线")
+    try:
+        plan = ai.generate_route_plan(interest, hours, spots)
+    except Exception as exc:  # 上游/格式异常统一转 502
+        logger.warning("ai route failed: %s", ai.sanitize_error(exc))
+        raise BizError(502, "路线规划暂时不可用，请稍后再试") from exc
+    by_id = {int(spot["id"]): spot for spot in spots}
+    stops = []
+    for stop in plan["stops"]:
+        spot = by_id.get(stop["spot_id"])
+        if not spot:
+            continue
+        stops.append(
+            {
+                "spot_id": stop["spot_id"],
+                "spot_name": stop["spot_name"],
+                "reason": stop["reason"],
+                "stay_minutes": stop["stay_minutes"],
+                "spot": _public_spot_fields(spot),
+            }
+        )
+    return ok(
+        {
+            "title": plan["title"],
+            "summary": plan["summary"],
+            "interest": interest,
+            "hours": hours,
+            "total_stay_minutes": plan["total_stay_minutes"],
+            "stops": stops,
+            "provider": ai.PROVIDER_NAME,
+            "model": ai.model_name(),
+        }
+    )
+
+
+@ai_bp.post("/ai/vision")
+@device_required(write=True)
+def recognize_photo():
+    """POST /api/ai/vision：上传压缩后的照片 data URL，AI 识别是哪一个候选点位。
+
+    请求体 {image: "data:image/jpeg;base64,..."}；校验图片类型/大小 → 未配置 503 → 限流 429 →
+    上游识别；匹配成功返回 spot_id、spot 摘要、置信度、线索与介绍；未匹配返回 matched=false。
+    """
+    data = json_body()
+    image_raw = data.get("image")
+    if not isinstance(image_raw, str) or not image_raw.strip():
+        raise BizError(400, "参数错误", errors=[{"field": "image", "message": "请选择/拍摄一张照片"}])
+    match = VISION_DATA_URL_RE.match(image_raw.strip())
+    if not match:
+        raise BizError(
+            400,
+            "参数错误",
+            errors=[{"field": "image", "message": "只支持 JPEG/PNG/WebP 的 base64 data URL"}],
+        )
+    try:
+        decoded = base64.b64decode(match.group(2), validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise BizError(
+            400, "参数错误", errors=[{"field": "image", "message": "图片 base64 无效"}]
+        ) from exc
+    if not decoded:
+        raise BizError(400, "参数错误", errors=[{"field": "image", "message": "图片内容为空"}])
+    if len(decoded) > VISION_MAX_BYTES:
+        raise BizError(413, "图片太大，请压缩到 3MB 以内后再试")
+    if not ai.configured():
+        raise BizError(503, "AI 服务未配置，请联系管理员补充模型密钥")
+
+    user = current_user()
+    ai.check_rate_limit(user["device_id"])
+    spots, _total = spot_repo.list_published(1, 100)
+    if not spots:
+        raise BizError(503, "当前没有上架点位，暂时不能识景")
+    try:
+        result = ai.generate_vision_result(image_raw.strip(), spots)
+    except Exception as exc:  # 上游/格式异常统一转 502
+        logger.warning("ai vision failed: %s", ai.sanitize_error(exc))
+        raise BizError(502, "识景服务暂时不可用，请稍后再试") from exc
+    if not result.get("matched"):
+        return ok(
+            {
+                "matched": False,
+                "message": result.get("reason")
+                or "没有认出这是哪个研学点，换个角度或更清晰的照片再试试",
+            }
+        )
+    by_id = {int(spot["id"]): spot for spot in spots}
+    spot = by_id[result["spot_id"]]
+    return ok(
+        {
+            "matched": True,
+            "spot_id": result["spot_id"],
+            "spot_name": result["spot_name"],
+            "confidence": result["confidence"],
+            "evidence": result["evidence"],
+            "intro": result["intro"],
+            "spot": _public_spot_fields(spot),
+            "provider": ai.PROVIDER_NAME,
+            "model": ai.model_name(),
         }
     )
 

@@ -48,5 +48,18 @@ export const API = {
   adminAiLogBad: (id) => `/admin/ai-logs/${id}/bad`,
 
   // 选做：教师看板
-  adminDashboard: '/admin/dashboard/summary'
+  adminDashboard: '/admin/dashboard/summary',
+
+  // v1.5：AI 会话历史 / 个性化路线 / 拍照识景
+  aiConversations: '/ai/conversations',
+  aiConversation: (id) => `/ai/conversations/${id}`,
+  aiRoute: '/ai/route',
+  aiVision: '/ai/vision',
+
+  // v1.5：研学小组任务
+  tasksJoin: '/tasks/join',
+  tasksMine: '/tasks/mine',
+  adminTasks: '/admin/tasks',
+  adminTaskDetail: (id) => `/admin/tasks/${id}`,
+  adminTaskStatus: (id) => `/admin/tasks/${id}/status`
 }
