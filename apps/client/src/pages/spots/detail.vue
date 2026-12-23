@@ -33,6 +33,11 @@
         <view class="info__row"><text class="info__k">地址</text><text class="info__v">{{ spot.address }}</text></view>
       </view>
 
+      <view class="map-entry" @click="goMap">
+        <text class="map-entry__text">🗺 打开研学地图：看我的位置 ↔ {{ spot.name }}</text>
+        <text class="map-entry__go">位置与路线 ›</text>
+      </view>
+
       <view class="section">
         <text class="section__title">讲解词 · {{ guides.length }} 条</text>
         <view v-for="guide in guides" :key="guide.id" class="guide">
@@ -145,6 +150,16 @@ function goAr() {
     return
   }
   uni.showToast({ title: '请在手机 H5 中打开 AR 实景', icon: 'none' })
+}
+
+function goMap() {
+  if (typeof window !== 'undefined' && window.location) {
+    stopSpeaking()
+    speakingKey.value = ''
+    window.location.href = `/static/map/index.html?spot_id=${spotId.value}`
+    return
+  }
+  uni.showToast({ title: '请在手机 H5 中打开研学地图', icon: 'none' })
 }
 
 function readGuide(guide) {
@@ -312,6 +327,33 @@ onHide(() => {
   color: #374151;
   font-size: 13px;
   line-height: 1.6;
+}
+
+.map-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 20px 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #eef4f1;
+  border: 1px solid #cfe3dc;
+}
+
+.map-entry__text {
+  flex: 1;
+  min-width: 0;
+  color: #0b3c5d;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.map-entry__go {
+  flex-shrink: 0;
+  color: #1f7a6e;
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .section {

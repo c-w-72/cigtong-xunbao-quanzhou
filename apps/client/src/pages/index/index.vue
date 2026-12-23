@@ -48,6 +48,10 @@
         </view>
       </view>
       <text v-else-if="nearbyState === 'error'" class="nearby__error">{{ nearbyError }}</text>
+      <view class="nearby__map" @click="openMap">
+        <text class="nearby__map-text">🗺 打开研学地图：看我的位置 ↔ 全部 {{ spots.length }} 个点位</text>
+        <text class="nearby__map-go">›</text>
+      </view>
     </view>
 
     <view v-if="state === 'loading'" class="tip">正在加载点位…</view>
@@ -235,6 +239,14 @@ function goAi() {
   uni.navigateTo({ url: '/pages/ai/chat' })
 }
 
+function openMap() {
+  if (typeof window !== 'undefined' && window.location) {
+    window.location.href = '/static/map/index.html'
+    return
+  }
+  uni.showToast({ title: '请在 H5 中打开研学地图', icon: 'none' })
+}
+
 onShow(async () => {
   await load()
   await loadProfile()
@@ -379,6 +391,34 @@ onShow(async () => {
   color: #c0392b;
   font-size: 12px;
   line-height: 1.5;
+}
+
+.nearby__map {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: #eef4f1;
+  border: 1px solid #cfe3dc;
+}
+
+.nearby__map-text {
+  flex: 1;
+  min-width: 0;
+  color: #0b3c5d;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.nearby__map-go {
+  flex-shrink: 0;
+  color: #1f7a6e;
+  font-size: 16px;
+  font-weight: 700;
 }
 
 .stat {

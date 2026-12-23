@@ -1,0 +1,662 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b3c5d" />
+  <title>刺桐寻宝 · 研学电子地图</title>
+  <link rel="stylesheet" href="./leaflet/leaflet.css" />
+  <style>
+    :root { --navy: #0b3c5d; --teal: #1f7a6e; --gold: #e9c46a; --paper: #fffdf9; --ink: #374151; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; }
+    body {
+      font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+      color: var(--ink);
+      background: #dfe8e4;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #map { position: fixed; inset: 0; z-index: 1; }
+    .hidden { display: none !important; }
+
+    .leaflet-div-icon { background: transparent; border: none; }
+    .leaflet-container { font-family: inherit; background: #e4ece7; }
+    .leaflet-div-icon.spot-pin-icon { background: transparent; border: none; }
+
+    .pin {
+      position: absolute; left: 50%; top: 4px;
+      width: 26px; height: 26px; margin-left: -13px;
+      border-radius: 50% 50% 50% 0;
+      transform: rotate(-45deg);
+      background: var(--navy);
+      border: 2px solid #ffffff;
+      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+    }
+    .pin span {
+      display: flex; align-items: center; justify-content: center;
+      width: 100%; height: 100%;
+      transform: rotate(45deg);
+      color: #ffffff; font-size: 11px; font-weight: 700;
+    }
+    .pin--target { background: #e76f51; width: 30px; height: 30px; margin-left: -15px; top: 3px; }
+    .pin--target span { font-size: 14px; }
+    .leaflet-tooltip.pin-tip {
+      background: var(--navy); color: #ffffff; border: none; border-radius: 8px;
+      padding: 4px 9px; font-size: 12px; font-weight: 700;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+    }
+    .leaflet-tooltip-top.pin-tip::before { border-top-color: var(--navy); }
+
+    .me-icon { background: transparent; border: none; }
+    .me-dot {
+      position: relative; width: 20px; height: 20px; border-radius: 50%;
+      background: #2f7cf6; border: 4px solid #ffffff;
+      box-shadow: 0 1px 6px rgba(0, 0, 0, 0.4);
+    }
+    .me-dot::after {
+      content: ""; position: absolute; inset: -13px; border-radius: 50%;
+      border: 2px solid rgba(47, 124, 246, 0.6);
+      animation: me-pulse 2s ease-out infinite;
+    }
+    @keyframes me-pulse {
+      0% { transform: scale(0.55); opacity: 0.95; }
+      100% { transform: scale(1.55); opacity: 0; }
+    }
+
+    .topbar {
+      position: fixed; z-index: 1100; left: 10px; right: 10px;
+      top: calc(10px + env(safe-area-inset-top));
+      display: flex; align-items: center; gap: 8px;
+      pointer-events: none;
+    }
+    .topbar > * { pointer-events: auto; }
+    .back {
+      color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 700;
+      padding: 9px 12px; border-radius: 999px; background: rgba(11, 60, 93, 0.94);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22); white-space: nowrap;
+    }
+    .title-chip {
+      flex: 1; min-width: 0; text-align: center; color: var(--navy);
+      font-size: 14px; font-weight: 700; padding: 9px 10px; border-radius: 999px;
+      background: rgba(255, 253, 249, 0.96); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .loc-btn {
+      border: none; background: var(--teal); color: #ffffff; font-size: 13px; font-weight: 700;
+      padding: 9px 12px; border-radius: 999px; white-space: nowrap;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+    }
+    .loc-btn[disabled] { opacity: 0.65; }
+
+    .legend {
+      position: fixed; z-index: 1000; top: calc(62px + env(safe-area-inset-top)); left: 12px;
+      display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+      padding: 6px 10px; border-radius: 10px; font-size: 11px; color: #4b5563;
+      background: rgba(255, 253, 249, 0.94); box-shadow: 0 3px 10px rgba(0, 0, 0, 0.14);
+    }
+    .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+    .legend .lg-me { background: #2f7cf6; }
+    .legend .lg-target { background: #e76f51; }
+    .legend .lg-spot { background: var(--navy); }
+
+    .notice {
+      position: fixed; z-index: 1200; left: 50%; top: calc(100px + env(safe-area-inset-top));
+      transform: translateX(-50%); max-width: 88vw; width: max-content;
+      background: rgba(11, 60, 93, 0.95); color: #ffffff; text-align: center;
+      padding: 9px 14px; border-radius: 12px; font-size: 12px; line-height: 1.5;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+    }
+
+    .sheet {
+      position: fixed; z-index: 1100; left: 10px; right: 10px;
+      bottom: calc(10px + env(safe-area-inset-bottom));
+      background: rgba(255, 253, 249, 0.985); border-radius: 18px;
+      padding: 13px 14px 10px; box-shadow: 0 10px 34px rgba(0, 0, 0, 0.28);
+      max-height: 48vh; overflow-y: auto;
+    }
+    .sheet__kicker { color: var(--teal); font-size: 11px; font-weight: 700; letter-spacing: 0.06em; }
+    .sheet__title { color: var(--navy); font-size: 19px; font-weight: 700; margin-top: 2px; font-family: "Songti SC", "STSong", serif; }
+    .sheet__meta { color: #6b7280; font-size: 12px; margin-top: 2px; }
+    .sheet__text { color: #4b5563; font-size: 13px; line-height: 1.65; margin: 6px 0 0; }
+    .route-info {
+      display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+      margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: #eef4f2;
+    }
+    .route-info__main { color: var(--navy); font-size: 20px; font-weight: 700; }
+    .route-info__sub { color: var(--teal); font-size: 12px; font-weight: 600; }
+    .route-dir { margin: 6px 0 0; font-size: 12px; color: #4b5563; }
+    .actions { display: flex; gap: 8px; margin-top: 10px; }
+    .btn {
+      flex: 1; display: flex; align-items: center; justify-content: center;
+      height: 40px; border-radius: 11px; font-size: 13px; font-weight: 700;
+      text-decoration: none; border: none; cursor: pointer;
+    }
+    .btn--primary { background: var(--navy); color: #ffffff; }
+    .btn--ghost { background: #ffffff; color: var(--navy); border: 1px solid #d8d2c4; }
+    .chips {
+      display: flex; gap: 7px; overflow-x: auto; padding: 8px 0 4px; margin-top: 8px;
+      border-top: 1px dashed #e5e0d5; -webkit-overflow-scrolling: touch;
+    }
+    .chip {
+      flex: none; border: 1px solid #e0dacb; background: #f7f3ea; color: var(--navy);
+      font-size: 12px; padding: 6px 10px; border-radius: 999px; white-space: nowrap;
+    }
+    .chip.is-active { background: var(--navy); color: #ffffff; border-color: var(--navy); }
+    .sheet__foot {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      margin-top: 4px; font-size: 10.5px; color: #9ca3af;
+    }
+    .sheet__foot a { color: #9ca3af; }
+    .all-link { border: none; background: transparent; color: var(--teal); font-size: 11px; font-weight: 700; padding: 4px 0; }
+    .loading-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--teal); margin-right: 5px; }
+
+    /* 把 Leaflet 放大按钮压到顶栏下方 */
+    .leaflet-top.leaflet-right { top: calc(58px + env(safe-area-inset-top)); right: 6px; }
+    .leaflet-control-zoom a { color: var(--navy); }
+  </style>
+</head>
+<body>
+  <div id="map" role="application" aria-label="刺桐寻宝研学电子地图"></div>
+
+  <header class="topbar">
+    <a class="back" href="/#/pages/index/index">‹ 返回</a>
+    <div class="title-chip">刺桐寻宝 · 研学地图</div>
+    <button class="loc-btn" id="locBtn" type="button">📍 我的位置</button>
+  </header>
+
+  <div class="legend">
+    <span><i class="lg-me"></i>我的位置</span>
+    <span><i class="lg-target"></i>目的地</span>
+    <span><i class="lg-spot"></i>研学点</span>
+  </div>
+
+  <div class="notice hidden" id="notice"></div>
+
+  <section class="sheet" id="sheet">
+    <div id="sheetBody">
+      <div class="sheet__title">研学电子地图</div>
+      <p class="sheet__text">正在加载点位…</p>
+    </div>
+    <div class="chips" id="chips"></div>
+    <div class="sheet__foot">
+      <button class="all-link" id="allBtn" type="button">看全部研学点</button>
+    <span>底图 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> 贡献者 · 路线 FOSSGIS/OSRM</span>
+    </div>
+  </section>
+
+  <script src="./leaflet/leaflet.js"></script>
+  <script>
+    (function () {
+      'use strict'
+      var $ = function (id) { return document.getElementById(id) }
+      var NAVY = '#0b3c5d'
+      var params = new URLSearchParams(location.search)
+      var initialTargetId = Number(params.get('spot_id') || 0)
+      var noAuto = params.get('noauto') === '1'
+
+      var map = L.map('map', { zoomControl: false, attributionControl: false }).setView([24.95, 118.65], 11)
+      L.control.zoom({ position: 'topright' }).addTo(map)
+      var tiles = L.tileLayer('https://{s}.tile.openstreetmap.de/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        subdomains: 'abc',
+        attribution: '&copy; OpenStreetMap contributors'
+      }).addTo(map)
+
+      var tileWarned = false
+      tiles.on('tileerror', function () {
+        if (tileWarned) return
+        tileWarned = true
+        showNotice('底图瓦片加载较慢或不可用（可能网络受限）；我的位置、点位与路线连线仍可使用。', 5200)
+      })
+
+      var spots = []
+      var target = null
+      var userPos = null
+      var userMarker = null
+      var accuracyCircle = null
+      var targetMarker = null
+      var routeLine = null
+      var routeSeq = 0
+      var lastPlanPos = null
+      var lastRouteKind = ''
+      var lastRouteMode = ''
+      var lastRouteDistance = 0
+      var lastRouteDuration = null
+      var watchId = null
+      var locateTimer = null
+      var locating = false
+      var noticeTimer = null
+      var geoWarned = false
+
+      function showNotice(text, ms) {
+        var el = $('notice')
+        el.textContent = text
+        el.classList.remove('hidden')
+        clearTimeout(noticeTimer)
+        noticeTimer = setTimeout(function () { el.classList.add('hidden') }, ms || 4200)
+      }
+
+      function toRadians(d) { return (d * Math.PI) / 180 }
+
+      function haversine(lat1, lng1, lat2, lng2) {
+        var R = 6371000
+        var dLat = toRadians(lat2 - lat1)
+        var dLng = toRadians(lng2 - lng1)
+        var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos(toRadians(lat1)) * Math.cos(toRadians(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2)
+        return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)))
+      }
+
+      function bearing(lat1, lng1, lat2, lng2) {
+        var rad = Math.PI / 180
+        var y = Math.sin((lng2 - lng1) * rad) * Math.cos(lat2 * rad)
+        var x = Math.cos(lat1 * rad) * Math.sin(lat2 * rad) -
+          Math.sin(lat1 * rad) * Math.cos(lat2 * rad) * Math.cos((lng2 - lng1) * rad)
+        return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360
+      }
+
+      function directionName(b) {
+        var names = ['北', '东北', '东', '东南', '南', '西南', '西', '西北']
+        return names[Math.round((((b % 360) + 360) % 360) / 45) % 8]
+      }
+
+      function escapeHtml(value) {
+        return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
+          return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
+        })
+      }
+
+      function formatDistance(meters) {
+        if (meters < 1000) return Math.round(meters) + ' 米'
+        return (meters / 1000).toFixed(2) + ' 公里'
+      }
+
+      function walkMinutes(meters) {
+        return Math.max(1, Math.round(meters / 80))
+      }
+
+      function formatDuration(seconds) {
+        var mins = Math.max(1, Math.round(seconds / 60))
+        if (mins < 60) return '约 ' + mins + ' 分钟'
+        return '约 ' + Math.floor(mins / 60) + ' 小时 ' + (mins % 60) + ' 分钟'
+      }
+
+      function spotIcon(index) {
+        return L.divIcon({
+          className: 'spot-pin-icon',
+          html: '<div class="pin"><span>' + (index + 1) + '</span></div>',
+          iconSize: [28, 36],
+          iconAnchor: [14, 34],
+          tooltipAnchor: [0, -28]
+        })
+      }
+
+      function targetIcon() {
+        return L.divIcon({
+          className: 'spot-pin-icon',
+          html: '<div class="pin pin--target"><span>★</span></div>',
+          iconSize: [32, 40],
+          iconAnchor: [16, 38],
+          tooltipAnchor: [0, -30]
+        })
+      }
+
+      var meIcon = L.divIcon({
+        className: 'me-icon',
+        html: '<div class="me-dot"></div>',
+        iconSize: [20, 20],
+        iconAnchor: [10, 10]
+      })
+
+      function renderChips() {
+        var wrap = $('chips')
+        wrap.innerHTML = ''
+        spots.forEach(function (spot) {
+          var chip = document.createElement('button')
+          chip.type = 'button'
+          chip.className = 'chip' + (target && target.id === spot.id ? ' is-active' : '')
+          chip.textContent = spot.name
+          chip.addEventListener('click', function () { selectSpot(spot) })
+          wrap.appendChild(chip)
+        })
+      }
+
+      function fitAll() {
+        if (!spots.length) return
+        var bounds = L.latLngBounds(spots.map(function (s) { return [Number(s.lat), Number(s.lng)] }))
+        map.fitBounds(bounds.pad(0.18), { maxZoom: 13 })
+      }
+
+      function fitBoth() {
+        if (!userPos || !target) return
+        var bounds = L.latLngBounds([
+          [userPos.lat, userPos.lng],
+          [Number(target.lat), Number(target.lng)]
+        ])
+        map.fitBounds(bounds.pad(0.35), { maxZoom: 16 })
+      }
+
+      function sheetTitleHtml(kicker, title, meta) {
+        return '<div class="sheet__kicker">' + escapeHtml(kicker) + '</div>' +
+          '<div class="sheet__title">' + escapeHtml(title) + '</div>' +
+          (meta ? '<div class="sheet__meta">' + escapeHtml(meta) + '</div>' : '')
+      }
+
+      function detailActions(spot) {
+        return '<div class="actions">' +
+          '<a class="btn btn--primary" href="/#/pages/spots/detail?id=' + spot.id + '">点位详情</a>' +
+          '<a class="btn btn--ghost" href="/#/pages/checkin/checkin?id=' + spot.id + '">去盖章</a>' +
+          '</div>'
+      }
+
+      function updateSheetIdle() {
+        var html
+        if (userPos) {
+          html = sheetTitleHtml('我的位置', '已定位到你的位置', '定位精度约 ±' + Math.round(userPos.accuracy || 0) + ' 米') +
+            '<p class="sheet__text">点地图上的标记或下方点位名，选择目的地，就能看到直线距离与步行路线。</p>'
+        } else {
+          html = sheetTitleHtml('开始探索', '想去哪个研学点？', '') +
+            '<p class="sheet__text">点右上角「📍 我的位置」获取你的位置；再点地图上的标记或下方点位，查看「我的位置 → 目的地」的距离与步行路线。</p>'
+        }
+        $('sheetBody').innerHTML = html
+      }
+
+      function updateSheetNoUser() {
+        $('sheetBody').innerHTML =
+          sheetTitleHtml('目的地', target.name, [target.district, target.category].filter(Boolean).join(' · ')) +
+          '<p class="sheet__text">已选中这个点位。点右上角「📍 我的位置」开启定位，即可显示你的位置、距离与步行路线。</p>' +
+          detailActions(target)
+      }
+
+      function renderSheetRoute(mode) {
+        if (!target || !userPos) return
+        var straight = haversine(userPos.lat, userPos.lng, Number(target.lat), Number(target.lng))
+        var b = bearing(userPos.lat, userPos.lng, Number(target.lat), Number(target.lng))
+        var infoMain
+        var infoSub
+        if (mode === 'route' && lastRouteDistance > 0) {
+          infoMain = formatDistance(lastRouteDistance)
+          infoSub = (lastRouteMode === 'car' ? '驾车路线 · ' : '步行路线 · ') +
+            formatDuration(lastRouteDuration || 0) + '（路由估算）'
+        } else if (mode === 'loading') {
+          infoMain = '直线约 ' + formatDistance(straight)
+          infoSub = '正在规划步行路线…（失败时显示直线示意）'
+        } else {
+          infoMain = '直线约 ' + formatDistance(straight)
+          infoSub = '步行约 ' + walkMinutes(straight * 1.25) + ' 分钟（估算）· 路线服务暂不可用，已画直线'
+        }
+        $('sheetBody').innerHTML =
+          sheetTitleHtml('目的地', target.name, [target.district, target.category].filter(Boolean).join(' · ')) +
+          '<div class="route-info"><span class="route-info__main">' + escapeHtml(infoMain) + '</span>' +
+          '<span class="route-info__sub">' + escapeHtml(infoSub) + '</span></div>' +
+          '<div class="route-dir">🧭 目的地在你的 <b>' + directionName(b) + '</b>方向 · 直线 ' + formatDistance(straight) + '</div>' +
+          detailActions(target)
+      }
+
+      function selectSpot(spot) {
+        target = spot
+        if (!targetMarker) {
+          targetMarker = L.marker([Number(spot.lat), Number(spot.lng)], {
+            icon: targetIcon(), zIndexOffset: 1000
+          }).addTo(map)
+        } else {
+          targetMarker.setLatLng([Number(spot.lat), Number(spot.lng)])
+        }
+        targetMarker.unbindTooltip()
+        targetMarker.bindTooltip(spot.name, { permanent: true, direction: 'top', offset: [0, -32], className: 'pin-tip' })
+        renderChips()
+        if (userPos) {
+          fitBoth()
+          planRoute()
+        } else {
+          map.setView([Number(spot.lat), Number(spot.lng)], 13)
+          updateSheetNoUser()
+        }
+      }
+
+      function drawStraight(u, t) {
+        var latlngs = [[u.lat, u.lng], [t.lat, t.lng]]
+        if (!routeLine) {
+          routeLine = L.polyline(latlngs, { color: '#2f7cf6', weight: 4, dashArray: '6 10', opacity: 0.72 }).addTo(map)
+        } else {
+          routeLine.setLatLngs(latlngs)
+        }
+      }
+
+      function fetchRouteJson(url, timeoutMs) {
+        var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null
+        var timer = setTimeout(function () { if (controller) controller.abort() }, timeoutMs)
+        return fetch(url, controller ? { signal: controller.signal } : {})
+          .then(function (response) {
+            clearTimeout(timer)
+            if (!response.ok) throw new Error('route ' + response.status)
+            return response.json()
+          })
+          .catch(function (error) {
+            clearTimeout(timer)
+            throw error
+          })
+      }
+
+      function applyRoute(body, mode, seq, u, t) {
+        var route = body && body.routes && body.routes[0]
+        if (!route || !route.geometry || !route.geometry.coordinates) throw new Error('empty route')
+        if (seq !== routeSeq) return
+        var latlngs = route.geometry.coordinates.map(function (c) { return [c[1], c[0]] })
+        if (routeLine) {
+          routeLine.setLatLngs(latlngs)
+          if (routeLine.setStyle) routeLine.setStyle({ dashArray: null, weight: 6, opacity: 0.82 })
+        }
+        lastRouteKind = 'route'
+        lastRouteMode = mode
+        lastRouteDistance = route.distance
+        lastRouteDuration = route.duration
+        renderSheetRoute('route')
+        var bounds = L.latLngBounds(latlngs)
+        bounds.extend([u.lat, u.lng])
+        bounds.extend([t.lat, t.lng])
+        map.fitBounds(bounds.pad(0.2), { maxZoom: 17 })
+      }
+
+      function planRoute() {
+        if (!target || !userPos) return
+        var seq = ++routeSeq
+        var u = { lat: userPos.lat, lng: userPos.lng }
+        var t = { lat: Number(target.lat), lng: Number(target.lng) }
+        lastPlanPos = { lat: u.lat, lng: u.lng }
+        lastRouteKind = 'loading'
+        lastRouteMode = ''
+        lastRouteDistance = 0
+        lastRouteDuration = null
+        drawStraight(u, t)
+        renderSheetRoute('loading')
+
+        var coords = u.lng.toFixed(6) + ',' + u.lat.toFixed(6) + ';' + t.lng.toFixed(6) + ',' + t.lat.toFixed(6)
+        // 首选 FOSSGIS 公共步行路网（routed-foot）；失败退回 OSRM demo 驾车路线，再失败画直线
+        var footUrl = 'https://routing.openstreetmap.de/routed-foot/route/v1/driving/' + coords +
+          '?overview=full&geometries=geojson&steps=false'
+        var carUrl = 'https://router.project-osrm.org/route/v1/driving/' + coords +
+          '?overview=full&geometries=geojson&steps=false'
+        fetchRouteJson(footUrl, 6500)
+          .then(function (body) {
+            applyRoute(body, 'foot', seq, u, t)
+          })
+          .catch(function () {
+            if (seq !== routeSeq) return
+            fetchRouteJson(carUrl, 4500)
+              .then(function (body) { applyRoute(body, 'car', seq, u, t) })
+              .catch(function () {
+                if (seq !== routeSeq) return
+                lastRouteKind = 'straight'
+                drawStraight(u, t)
+                if (routeLine && routeLine.setStyle) routeLine.setStyle({ dashArray: '6 10', weight: 4, opacity: 0.72 })
+                renderSheetRoute('straight')
+              })
+          })
+      }
+
+      function onPosition(pos) {
+        locating = false
+        clearTimeout(locateTimer)
+        var btn = $('locBtn')
+        btn.disabled = false
+        btn.textContent = '📍 重定位'
+        var lat = pos.coords.latitude
+        var lng = pos.coords.longitude
+        var accuracy = pos.coords.accuracy || 0
+        var first = !userPos
+        userPos = { lat: lat, lng: lng, accuracy: accuracy }
+        if (!userMarker) {
+          accuracyCircle = L.circle([lat, lng], {
+            radius: Math.max(accuracy, 25), color: '#2f7cf6', weight: 1, opacity: 0.5,
+            fillColor: '#2f7cf6', fillOpacity: 0.12, interactive: false
+          }).addTo(map)
+          userMarker = L.marker([lat, lng], {
+            icon: meIcon, zIndexOffset: 900, interactive: false
+          }).addTo(map)
+        } else {
+          userMarker.setLatLng([lat, lng])
+          accuracyCircle.setLatLng([lat, lng]).setRadius(Math.max(accuracy, 25))
+        }
+        if (first) {
+          if (target) {
+            fitBoth()
+            planRoute()
+          } else {
+            map.setView([lat, lng], 14)
+            updateSheetIdle()
+            showNotice('已定位到你的位置（精度约 ±' + Math.round(accuracy) + ' 米）', 3200)
+          }
+        } else if (target) {
+          if (routeLine && lastRouteKind === 'straight' && routeLine.setLatLngs) {
+            routeLine.setLatLngs([[lat, lng], [Number(target.lat), Number(target.lng)]])
+          }
+          if (!lastPlanPos || haversine(lastPlanPos.lat, lastPlanPos.lng, lat, lng) > 40) {
+            planRoute()
+          }
+        }
+      }
+
+      function onPositionError(err) {
+        locating = false
+        clearTimeout(locateTimer)
+        var btn = $('locBtn')
+        btn.disabled = false
+        btn.textContent = '📍 重试定位'
+        var msg = '定位失败，请稍后再试'
+        if (err && err.code === 1) {
+          msg = '定位权限被拒绝：请在浏览器站点设置中允许定位（并确认使用 HTTPS 打开）'
+        } else if (err && err.code === 3) {
+          msg = '定位超时：请到开阔处或检查 GPS 后重试'
+        }
+        showNotice(msg, 5200)
+        if (!userPos) updateSheetIdle()
+      }
+
+      function locateMe() {
+        if (!navigator.geolocation) {
+          showNotice('当前浏览器不支持定位')
+          return
+        }
+        if (locating) return
+        locating = true
+        var btn = $('locBtn')
+        btn.disabled = true
+        btn.textContent = '定位中…'
+        if (!window.isSecureContext && !geoWarned) {
+          geoWarned = true
+          showNotice('当前不是 HTTPS：浏览器可能禁止定位，请用 HTTPS 或 localhost 打开', 4200)
+        }
+        try {
+          if (watchId === null) {
+            watchId = navigator.geolocation.watchPosition(onPosition, onPositionError, {
+              enableHighAccuracy: true, maximumAge: 4000, timeout: 15000
+            })
+          } else {
+            navigator.geolocation.getCurrentPosition(onPosition, onPositionError, {
+              enableHighAccuracy: true, maximumAge: 0, timeout: 15000
+            })
+          }
+        } catch (e) {
+          locating = false
+          btn.disabled = false
+          btn.textContent = '📍 重试定位'
+          showNotice('定位调用失败：请用 HTTPS 打开本页')
+          return
+        }
+        clearTimeout(locateTimer)
+        locateTimer = setTimeout(function () {
+          if (!userPos) {
+            locating = false
+            btn.disabled = false
+            btn.textContent = '📍 重试定位'
+            showNotice('定位超时：请确认已允许定位权限（需 HTTPS）后重试', 4800)
+          }
+        }, 16000)
+      }
+
+      function loadSpots() {
+        fetch('/api/spots?page_size=50')
+          .then(function (response) {
+            return response.json().then(function (body) {
+              if (!response.ok || body.code !== 0) throw new Error(body.message || '点位加载失败')
+              return body.data.list || []
+            })
+          })
+          .then(function (list) {
+            spots = list
+            spots.forEach(function (spot, index) {
+              var marker = L.marker([Number(spot.lat), Number(spot.lng)], {
+                icon: spotIcon(index), title: spot.name
+              }).addTo(map)
+              marker.on('click', function () { selectSpot(spot) })
+            })
+            renderChips()
+            if (initialTargetId) {
+              var found = spots.filter(function (s) { return Number(s.id) === initialTargetId })[0]
+              if (found) {
+                selectSpot(found)
+              } else {
+                fitAll()
+                updateSheetIdle()
+              }
+            } else {
+              fitAll()
+              updateSheetIdle()
+            }
+            if (!noAuto) locateMe()
+          })
+          .catch(function (error) {
+            $('sheetBody').innerHTML =
+              sheetTitleHtml('加载失败', '点位加载失败', '') +
+              '<p class="sheet__text">' + escapeHtml((error && error.message) || '请检查网络后重试') + '</p>' +
+              '<div class="actions"><button class="btn btn--primary" type="button" id="reloadBtn">重新加载</button></div>'
+            var reload = $('reloadBtn')
+            if (reload) reload.addEventListener('click', function () { location.reload() })
+          })
+      }
+
+      $('locBtn').addEventListener('click', locateMe)
+      $('allBtn').addEventListener('click', function () {
+        routeSeq += 1
+        fitAll()
+      })
+      $('sheetBody').addEventListener('click', function (event) {
+        var btn = event.target.closest ? event.target.closest('[data-act="route"]') : null
+        if (btn) planRoute()
+      })
+
+      loadSpots()
+
+      window.addEventListener('pagehide', function () {
+        clearTimeout(locateTimer)
+        clearTimeout(noticeTimer)
+        if (watchId !== null && navigator.geolocation) {
+          navigator.geolocation.clearWatch(watchId)
+          watchId = null
+        }
+      })
+    })()
+  </script>
+</body>
+</html>
