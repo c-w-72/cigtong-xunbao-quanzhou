@@ -21,6 +21,7 @@
 >   `.venv\Scripts\python.exe scripts/make_lan_cert.py` 生成证书，再带 `HTTPS_KEY`/`HTTPS_CERT` 环境变量启动 `npm run dev:client`）
 > - 大模型：`AI_API_URL / AI_API_KEY / AI_MODEL`（当前接入 DeepSeek 兼容接口；若用讯飞 Spark-X2.6-4B 换三键即可，后端已适配）
 > - 高分增强（v1.3）：AI 回答「📎 依据讲解词」「🛡 已守边界」；点位详情「📝 研学小测 · AI 出题」→ 3 题即时判分解析；首页「📍 附近研学点」；AR 识卡后「📸 生成 AR 打卡纪念照」
+> - 研学电子地图（v1.4）：`apps/server/static/map/index.html`（本地 Leaflet + OSM 底图）——**真实浏览器定位**（手机 HTTPS + 允许定位权限）显示蓝色「我的位置」+ 精度圈，自动规划到红色★目的地的步行路线/距离/时间/方向；GPS 不可用时自动退到网络 IP 城市级近似（橙色圆点 + 明确标注非 GPS），GPS 成功自动升级；详情与首页附近点均有一键入口
 
 ## 0. 环境安装
 
