@@ -35,6 +35,14 @@
             {{ speakingKey === `msg-${index}` ? '停止朗读' : '🔊 朗读' }}
           </text>
         </view>
+        <text
+          v-if="msg.role === 'assistant' && !msg.pending && msg.citations && msg.citations.length"
+          class="msg__source"
+        >📎 依据讲解词：{{ msg.citations.join('、') }}</text>
+        <text
+          v-if="msg.role === 'assistant' && !msg.pending && msg.boundary && msg.boundary.length"
+          class="msg__guard"
+        >🛡 已守边界：{{ msg.boundary.join('、') }}</text>
       </view>
     </view>
 
@@ -223,11 +231,15 @@ function handleFrame(frame, assistant) {
   } catch {
     return
   }
-  if (frame.event === 'delta') {
+  if (frame.event === 'meta') {
+    assistant.citations = Array.isArray(payload.citations) ? payload.citations : []
+    assistant.spotName = payload.spot_name || ''
+  } else if (frame.event === 'delta') {
     assistant.content += payload.content || ''
   } else if (frame.event === 'done') {
     assistant.pending = false
     assistant.logId = payload.log_id
+    assistant.boundary = Array.isArray(payload.boundary) ? payload.boundary : []
   } else if (frame.event === 'error') {
     assistant.pending = false
     assistant.error = payload.message || '大模型暂时不可用'
@@ -302,7 +314,14 @@ async function send() {
   if (!text || streaming.value || recording.value || transcribing.value) return
 
   messages.value.push({ role: 'user', content: text })
-  const assistant = reactive({ role: 'assistant', content: '', pending: true, error: '' })
+  const assistant = reactive({
+    role: 'assistant',
+    content: '',
+    pending: true,
+    error: '',
+    citations: [],
+    boundary: []
+  })
   messages.value.push(assistant)
   question.value = ''
   streaming.value = true
@@ -474,6 +493,25 @@ onHide(() => {
   color: #e76f51;
   font-size: 12px;
   font-weight: 700;
+}
+
+.msg__source {
+  display: block;
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px dashed #e5e0d5;
+  color: #8a8f98;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.msg__guard {
+  display: block;
+  margin-top: 2px;
+  color: #1f7a6e;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.5;
 }
 
 .voice-tip {

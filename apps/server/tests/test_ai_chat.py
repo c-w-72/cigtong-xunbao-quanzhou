@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -281,3 +282,105 @@ def test_upstream_payload_for_spark_and_generic(monkeypatch):
     payload = ai_module.build_upstream_payload([{"role": "user", "content": "你好"}])
     assert payload["max_tokens"] == ai_module.MAX_OUTPUT_TOKENS
     assert "thinking" not in payload
+
+
+def test_chat_meta_citations_and_boundary_badge(client, ai_device, monkeypatch, sample_spots, app):
+    """meta 带引用讲解词标题；越界回答的 done 帧带边界徽标标签。"""
+    monkeypatch.setattr(ai_module, "configured", lambda: True)
+    ai_module.reset_rate_limit(ai_device)
+    spot_id = sample_spots["published"]["id"]
+    pieces = ["午餐预订不在我的服务范围内，", "我不能代订餐或推荐具体商户。"]
+    monkeypatch.setattr(ai_module, "stream_upstream", lambda messages: iter(pieces))
+    headers = {"X-Device-Id": ai_device}
+    response = client.post(
+        "/api/ai/chat", json={"question": "帮我订午餐", "spot_id": spot_id}, headers=headers
+    )
+    assert response.status_code == 200
+    events = _sse_events(response.get_data(as_text=True))
+    meta = events[0][1]
+    assert meta["spot_id"] == spot_id
+    assert meta["spot_name"]
+    assert len(meta["citations"]) >= 1
+    done = events[-1][1]
+    assert "不代办预订 / 不推荐商户" in done["boundary"]
+    # 普通回答不带边界徽标
+    monkeypatch.setattr(ai_module, "stream_upstream", lambda messages: iter(["洛阳桥是宋代石桥。"]))
+    response = client.post(
+        "/api/ai/chat", json={"question": "介绍一下", "spot_id": spot_id}, headers=headers
+    )
+    done = _sse_events(response.get_data(as_text=True))[-1][1]
+    assert done["boundary"] == []
+    with app.app_context():
+        for log_id in (events[-1][1]["log_id"], done["log_id"]):
+            execute("DELETE FROM chat_log WHERE id = %s", (log_id,))
+
+
+def test_parse_quiz_accepts_fenced_json_and_rejects_invalid():
+    """出题结果容忍 markdown 围栏；缺题/缺字段/非 JSON 一律判失败。"""
+    payload = {
+        "questions": [
+            {"q": f"题 {i}", "options": ["甲", "乙", "丙", "丁"], "answer": i, "explain": "解析"}
+            for i in range(3)
+        ]
+    }
+    raw = "```json\n" + json.dumps(payload, ensure_ascii=False) + "\n```"
+    parsed = ai_module.parse_quiz(raw)
+    assert len(parsed) == 3
+    assert parsed[2]["answer"] == 2
+    with pytest.raises(ValueError):
+        ai_module.parse_quiz('{"questions":[{"q":"只有一题"}]}')
+    with pytest.raises(ValueError):
+        ai_module.parse_quiz("这里没有任何 JSON")
+    broken = json.loads(json.dumps(payload, ensure_ascii=False))
+    broken["questions"][0]["answer"] = 9
+    with pytest.raises(ValueError):
+        ai_module.parse_quiz(json.dumps(broken, ensure_ascii=False))
+
+
+def test_detect_boundary_labels():
+    """边界信号标签：订餐/酒店拒答、不确定声明；普通回答不误报。"""
+    assert "不代办预订 / 不推荐商户" in ai_module.detect_boundary("我不能代订餐或推荐具体商户。")
+    assert "不确定不编造" in ai_module.detect_boundary("这个我不确定。")
+    assert ai_module.detect_boundary("开放时间以景区公告为准。") == []
+    assert ai_module.detect_boundary("洛阳桥是宋代跨海石梁桥。") == []
+
+
+def test_quiz_validation(client, ai_device, monkeypatch, spot_id):
+    """出题接口：缺设备头 400、未配置 503、缺/非法 spot_id 400、下架/不存在 404。"""
+    headers = {"X-Device-Id": ai_device}
+    ai_module.reset_rate_limit(ai_device)
+    assert client.post("/api/ai/quiz", json={"spot_id": spot_id}).status_code == 400
+    monkeypatch.setattr(ai_module, "configured", lambda: False)
+    assert client.post("/api/ai/quiz", json={"spot_id": spot_id}, headers=headers).status_code == 503
+    monkeypatch.setattr(ai_module, "configured", lambda: True)
+    assert client.post("/api/ai/quiz", json={}, headers=headers).status_code == 400
+    assert client.post("/api/ai/quiz", json={"spot_id": "abc"}, headers=headers).status_code == 400
+    assert (
+        client.post("/api/ai/quiz", json={"spot_id": 999999999}, headers=headers).status_code == 404
+    )
+
+
+def test_quiz_success_and_upstream_failure(client, ai_device, monkeypatch, spot_id):
+    """出题成功返回 3 道规范小题；上游/解析失败返回 502。"""
+    monkeypatch.setattr(ai_module, "configured", lambda: True)
+    ai_module.reset_rate_limit(ai_device)
+    questions = [
+        {"q": f"题 {i}", "options": ["A", "B", "C", "D"], "answer": i, "explain": "解析"}
+        for i in range(3)
+    ]
+    monkeypatch.setattr(ai_module, "generate_quiz", lambda spot, guides: questions)
+    headers = {"X-Device-Id": ai_device}
+    response = client.post("/api/ai/quiz", json={"spot_id": spot_id}, headers=headers)
+    assert response.status_code == 200
+    data = response.get_json()["data"]
+    assert data["spot_id"] == spot_id
+    assert data["spot_name"]
+    assert len(data["questions"]) == 3
+    assert set(data["questions"][0]) == {"q", "options", "answer", "explain"}
+
+    def boom(spot, guides):
+        raise RuntimeError("quiz upstream timeout")
+
+    monkeypatch.setattr(ai_module, "generate_quiz", boom)
+    bad = client.post("/api/ai/quiz", json={"spot_id": spot_id}, headers=headers)
+    assert bad.status_code == 502

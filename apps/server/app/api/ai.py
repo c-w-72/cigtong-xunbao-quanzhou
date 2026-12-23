@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from uuid import UUID, uuid4
 
 from flask import Blueprint, Response, request, stream_with_context
@@ -25,6 +26,7 @@ from ..response import ok
 from ..utils import json_body
 
 ai_bp = Blueprint("ai", __name__)
+logger = logging.getLogger(__name__)
 
 GENERIC_SUGGESTIONS = [
     "这个点位为什么会被列入世界遗产？",
@@ -131,6 +133,9 @@ def chat():
     provider = ai.PROVIDER_NAME
     model = ai.model_name()
     user_id = user["id"]
+    # 回答溯源：与注入提示词的资料保持一致（前 3 条讲解词标题 + 点位名）
+    citations = [guide["title"] for guide in guides[:3]]
+    spot_name = spot["name"] if spot else None
 
     def generate():
         yield ai.sse_frame(
@@ -140,6 +145,8 @@ def chat():
                 "provider": provider,
                 "model": model,
                 "spot_id": spot_id,
+                "spot_name": spot_name,
+                "citations": citations,
             },
         )
 
@@ -174,6 +181,7 @@ def chat():
                     "conversation_id": conversation_id,
                     "provider": provider,
                     "model": model,
+                    "boundary": ai.detect_boundary("".join(chunks)),
                 },
             )
         except GeneratorExit:
@@ -210,6 +218,47 @@ def chat():
             # 关掉 Nginx 缓冲，否则 delta 会被攒成一坨再吐
             "X-Accel-Buffering": "no",
         },
+    )
+
+
+@ai_bp.post("/ai/quiz")
+@device_required(write=True)
+def quiz():
+    """POST /api/ai/quiz：按点位讲解词让大模型出 3 道研学小测单选题。
+
+    开流前校验顺序：设备头 400 → 停用 403 → spot_id 缺失/非法 400 → 景点下架 404
+    → 未配置 503 → 限流 429（与 /api/ai/chat 共用每设备 10 次/分钟额度）；
+    上游异常或输出格式不合法时重试一次，仍失败返回 502。
+    """
+    data = json_body()
+    raw_spot = data.get("spot_id")
+    if raw_spot in (None, ""):
+        raise BizError(400, "参数错误", errors=[{"field": "spot_id", "message": "不能为空"}])
+    try:
+        spot_id = int(raw_spot)
+    except (TypeError, ValueError) as exc:
+        raise BizError(
+            400, "参数错误", errors=[{"field": "spot_id", "message": "必须是整数"}]
+        ) from exc
+
+    spot, guides = _spot_context(spot_id)
+    if not ai.configured():
+        raise BizError(503, "AI 服务未配置，请联系管理员补充模型密钥")
+
+    user = current_user()
+    ai.check_rate_limit(user["device_id"])
+    try:
+        questions = ai.generate_quiz(spot, guides)
+    except Exception as exc:
+        logger.warning("ai quiz failed: %s", ai.sanitize_error(exc))
+        raise BizError(502, "小测生成暂时不可用，请稍后再试") from exc
+
+    return ok(
+        {
+            "spot_id": spot["id"],
+            "spot_name": spot["name"],
+            "questions": questions,
+        }
     )
 
 

@@ -27,6 +27,29 @@
       </view>
     </view>
 
+    <view class="nearby">
+      <view class="nearby__head">
+        <view class="nearby__titles">
+          <text class="nearby__title">📍 附近研学点</text>
+          <text class="nearby__sub">{{ nearbySub }}</text>
+        </view>
+        <view class="nearby__btn" @click="locateNearby">
+          {{ nearbyState === 'locating' ? '定位中…' : nearbyState === 'ready' ? '重新定位' : '找最近的点位' }}
+        </view>
+      </view>
+      <view v-if="nearbyState === 'ready'" class="nearby__list">
+        <view v-for="(item, index) in nearby" :key="item.id" class="nearby__item" @click="openSpot(item)">
+          <text class="nearby__rank">{{ index + 1 }}</text>
+          <view class="nearby__body">
+            <text class="nearby__name">{{ item.name }}</text>
+            <text class="nearby__meta">{{ item.district }} · {{ item.category }}</text>
+          </view>
+          <text class="nearby__dist">{{ item.distanceText }}</text>
+        </view>
+      </view>
+      <text v-else-if="nearbyState === 'error'" class="nearby__error">{{ nearbyError }}</text>
+    </view>
+
     <view v-if="state === 'loading'" class="tip">正在加载点位…</view>
     <view v-else-if="state === 'error'" class="tip tip--error">
       <text>{{ errorText }}</text>
@@ -95,6 +118,76 @@ const state = ref('loading')
 const errorText = ref('')
 const nickname = ref('研学同学')
 const checkinCount = ref(0)
+const nearbyState = ref('idle')
+const nearby = ref([])
+const nearbyError = ref('')
+
+const nearbySub = computed(() => {
+  if (nearbyState.value === 'locating') return '正在请求定位权限…'
+  if (nearbyState.value === 'ready') return '按直线距离排序（WGS84，仅供参考）'
+  return '开启定位，看看离你最近的 3 个研学点'
+})
+
+function toRadians(degree) {
+  return (degree * Math.PI) / 180
+}
+
+/** 球面距离（米），与后端盖章半径用同一公式，前端只用于展示“附近点位”。 */
+function haversine(lat1, lng1, lat2, lng2) {
+  const R = 6371000
+  const dLat = toRadians(lat2 - lat1)
+  const dLng = toRadians(lng2 - lng1)
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRadians(lat1)) * Math.cos(toRadians(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2)
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)))
+}
+
+function formatDistance(meters) {
+  if (meters < 1000) return `${Math.round(meters)} 米`
+  return `${(meters / 1000).toFixed(1)} 公里`
+}
+
+function locateNearby() {
+  if (nearbyState.value === 'locating') return
+  if (!spots.value.length) {
+    uni.showToast({ title: '点位还没加载好，请稍候', icon: 'none' })
+    return
+  }
+  nearbyState.value = 'locating'
+  nearbyError.value = ''
+  uni.getLocation({
+    type: 'wgs84',
+    success(res) {
+      const lat = Number(res.latitude)
+      const lng = Number(res.longitude)
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+        nearbyState.value = 'error'
+        nearbyError.value = '定位结果无效，请重试'
+        return
+      }
+      const ranked = spots.value
+        .filter((spot) => Number.isFinite(Number(spot.lat)) && Number.isFinite(Number(spot.lng)))
+        .map((spot) => {
+          const meters = haversine(lat, lng, Number(spot.lat), Number(spot.lng))
+          return { ...spot, distance: meters, distanceText: formatDistance(meters) }
+        })
+        .sort((a, b) => a.distance - b.distance)
+        .slice(0, 3)
+      if (!ranked.length) {
+        nearbyState.value = 'error'
+        nearbyError.value = '暂无可用坐标的点位'
+        return
+      }
+      nearby.value = ranked
+      nearbyState.value = 'ready'
+    },
+    fail() {
+      nearbyState.value = 'error'
+      nearbyError.value = '定位不可用：请允许定位权限，并用 HTTPS（手机）或 localhost 打开页面后重试。'
+    }
+  })
+}
 
 // 递增请求序号：快速切换/重复触发时，晚到的旧响应直接丢弃，避免覆盖新结果
 let reqSeq = 0
@@ -179,6 +272,113 @@ onShow(async () => {
   display: flex;
   gap: 10px;
   margin-top: 20px;
+}
+
+.nearby {
+  margin-top: 16px;
+  padding: 14px;
+  background: #ffffff;
+  border: 1px solid #e5e0d5;
+  border-radius: 16px;
+}
+
+.nearby__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.nearby__titles {
+  flex: 1;
+  min-width: 0;
+}
+
+.nearby__title {
+  display: block;
+  color: #0b3c5d;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.nearby__sub {
+  display: block;
+  margin-top: 3px;
+  color: #6b7280;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.nearby__btn {
+  flex-shrink: 0;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: #1f7a6e;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.nearby__list {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nearby__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 12px;
+  background: #f7f3ea;
+}
+
+.nearby__rank {
+  width: 24px;
+  height: 24px;
+  line-height: 24px;
+  text-align: center;
+  border-radius: 50%;
+  background: #e9c46a;
+  color: #20160a;
+  font-size: 12px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.nearby__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.nearby__name {
+  display: block;
+  color: #0b3c5d;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.nearby__meta {
+  display: block;
+  margin-top: 2px;
+  color: #6b7280;
+  font-size: 11px;
+}
+
+.nearby__dist {
+  flex-shrink: 0;
+  color: #1f7a6e;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.nearby__error {
+  display: block;
+  margin-top: 8px;
+  color: #c0392b;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .stat {

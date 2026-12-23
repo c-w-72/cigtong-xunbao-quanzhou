@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import codecs
 import json
+import re
 import threading
 import time
 import urllib.request
@@ -37,6 +38,9 @@ PROVIDER_NAME = "openai-compatible"
 MAX_ANSWER_CHARS = 20000
 # 请求上游时限制输出 token，提示词要求 2—5 句话，600 足够
 MAX_OUTPUT_TOKENS = 600
+# 研学小测：每次 3 道单选，题型/字段由提示词限定，出题走非流式一次返回
+QUIZ_COUNT = 3
+QUIZ_MAX_TOKENS = 900
 
 SYSTEM_PROMPT = """你是「刺桐寻宝」研学项目的 AI 小导游，面向中学生讲解泉州世界遗产。
 规则：
@@ -47,6 +51,28 @@ SYSTEM_PROMPT = """你是「刺桐寻宝」研学项目的 AI 小导游，面向
 5. 不提供订票、订餐、订房、包车等交易或行程代办；不推荐具体商户。
 6. 不确定就说“这个我不确定”，不要编造年代、数字与人物。
 """
+
+QUIZ_SYSTEM_PROMPT = """你是「刺桐寻宝」研学项目的出题老师，面向中学生。
+请只依据下面提供的点位资料出 3 道单项选择题（研学小测），帮助学生检验对点位历史、背景与现场观察的理解。
+要求：
+1. 每题 4 个选项，只有一个正确答案；题干简洁明确，干扰项合理但不与资料矛盾。
+2. 不出实时信息题（天气/客流/票价/开放时间），不编造资料里没有的年代、数字与人物。
+3. 解析用 1—2 句话说明依据，语气友好。
+4. 只输出一个 JSON 对象，不要 markdown 代码块，不要任何解释文字。格式：
+{"questions":[{"q":"题干","options":["选项A","选项B","选项C","选项D"],"answer":0,"explain":"解析"}]}
+其中 answer 是正确选项的下标（0 到 3 的整数）。"""
+
+# 回答中的“守住边界”信号：只做展示标记，不改写、不拦截回答正文
+BOUNDARY_RULES: list[tuple[str, re.Pattern[str]]] = [
+    (
+        "不代办预订 / 不推荐商户",
+        re.compile(
+            r"(不|无法|不能)[^。；]{0,14}(订票|订餐|订房|预订|代订|酒店|午餐|商户|餐厅)"
+            r"|不在我的服务范围"
+        ),
+    ),
+    ("不确定不编造", re.compile(r"我不确定|这个我不确定")),
+]
 
 
 def configured() -> bool:
@@ -65,7 +91,9 @@ def is_spark_maas() -> bool:
     return "xf-yun.com" in url or "spark" in settings.ai_model.lower()
 
 
-def build_upstream_payload(messages: list[dict]) -> dict:
+def build_upstream_payload(
+    messages: list[dict], *, stream: bool = True, max_tokens: int = MAX_OUTPUT_TOKENS
+) -> dict:
     """拼上游请求体；对 Spark-X2.6-4B 做适配，避免只返回 reasoning_content。
 
     讯飞星辰 MaaS 的 Spark-X2.6-4B 口径（见课程《讯飞免费额度领取》）：
@@ -77,13 +105,13 @@ def build_upstream_payload(messages: list[dict]) -> dict:
     payload: dict[str, Any] = {
         "model": settings.ai_model,
         "messages": messages,
-        "stream": True,
+        "stream": stream,
     }
     if is_spark_maas():
-        payload["max_completion_tokens"] = MAX_OUTPUT_TOKENS
+        payload["max_completion_tokens"] = max_tokens
         payload["thinking"] = {"type": "disabled"}
     else:
-        payload["max_tokens"] = MAX_OUTPUT_TOKENS
+        payload["max_tokens"] = max_tokens
     return payload
 
 
@@ -199,6 +227,125 @@ def stream_upstream(messages: list[dict]) -> Iterator[str]:
                 continue
             head, buffer = buffer.rsplit("\n", 1)
             yield from parse_lines(head)
+
+
+def _post_upstream(messages: list[dict], *, stream: bool, max_tokens: int) -> urllib.request.Request:
+    """构造上游请求对象（流式与非流式共用鉴权与地址）。"""
+    payload = json.dumps(
+        build_upstream_payload(messages, stream=stream, max_tokens=max_tokens), ensure_ascii=False
+    ).encode("utf-8")
+    return urllib.request.Request(
+        settings.ai_api_url,
+        data=payload,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {settings.ai_api_key}",
+            "Accept": "text/event-stream" if stream else "application/json",
+        },
+        method="POST",
+    )
+
+
+def build_quiz_messages(spot: dict, guides: list[dict]) -> list[dict]:
+    """拼出题 messages：只给当前点位简介 + 前 5 条讲解词（每条截 220 字）。"""
+    parts = [
+        f"【当前景点】{spot['name']}（{spot['district']}·{spot['category']}）\n"
+        f"简介：{spot['summary']}"
+    ]
+    if spot.get("description"):
+        parts.append(f"详细介绍：{str(spot['description'])[:300]}")
+    for guide in guides[:5]:
+        parts.append(f"【讲解词·{guide['title']}】{str(guide['content'])[:220]}")
+    system = f"{QUIZ_SYSTEM_PROMPT}\n资料：\n" + "\n".join(parts)
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": f"请为「{spot['name']}」出 {QUIZ_COUNT} 道研学小测单选题，只输出 JSON。"},
+    ]
+
+
+def complete_upstream(messages: list[dict], max_tokens: int = QUIZ_MAX_TOKENS) -> str:
+    """非流式调用上游，返回 choices[0].message.content；异常信息由调用方脱敏。"""
+    request = _post_upstream(messages, stream=False, max_tokens=max_tokens)
+    # 出题需要完整 JSON，连接/读取超时都略放宽（60 秒）
+    with urllib.request.urlopen(request, timeout=60) as response:
+        raw = response.read()
+    obj = json.loads(raw.decode("utf-8", errors="replace"))
+    choices = obj.get("choices") or []
+    if not choices:
+        raise RuntimeError("quiz upstream returned no choices")
+    content = ((choices[0].get("message") or {}).get("content")) or ""
+    if not str(content).strip():
+        raise RuntimeError("quiz upstream returned empty content")
+    return str(content)
+
+
+def _extract_json_object(text: str) -> dict:
+    """从模型输出里截出首个 JSON 对象，容忍 markdown 代码围栏和前后说明文字。"""
+    cleaned = str(text or "").strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start < 0 or end <= start:
+        raise ValueError("模型输出里没有 JSON 对象")
+    return json.loads(cleaned[start : end + 1])
+
+
+def parse_quiz(raw: str) -> list[dict]:
+    """校验并规范化模型输出的 3 道单选题；任一题字段不合法就整体判失败。"""
+    data = _extract_json_object(raw)
+    items = data.get("questions") if isinstance(data, dict) else None
+    if not isinstance(items, list) or len(items) < QUIZ_COUNT:
+        raise ValueError(f"questions 必须至少 {QUIZ_COUNT} 道")
+    result: list[dict] = []
+    for item in items[:QUIZ_COUNT]:
+        if not isinstance(item, dict):
+            raise ValueError("每道题必须是对象")
+        q = str(item.get("q") or "").strip()
+        raw_options = item.get("options")
+        raw_answer = item.get("answer")
+        explain = str(item.get("explain") or "").strip()
+        if not q:
+            raise ValueError("题干不能为空")
+        if not isinstance(raw_options, list) or len(raw_options) != 4:
+            raise ValueError("options 必须是 4 项")
+        options = [str(option).strip() for option in raw_options]
+        if any(not option for option in options) or len(set(options)) != 4:
+            raise ValueError("options 不能为空且不能重复")
+        if isinstance(raw_answer, str) and raw_answer.strip().isdigit():
+            raw_answer = int(raw_answer.strip())
+        if isinstance(raw_answer, bool) or not isinstance(raw_answer, int) or not 0 <= raw_answer < 4:
+            raise ValueError("answer 必须是 0—3 的整数")
+        if not explain:
+            raise ValueError("explain 不能为空")
+        result.append(
+            {
+                "q": q[:160],
+                "options": [option[:80] for option in options],
+                "answer": raw_answer,
+                "explain": explain[:160],
+            }
+        )
+    return result
+
+
+def generate_quiz(spot: dict, guides: list[dict]) -> list[dict]:
+    """出题入口：调用上游并校验；一次解析失败会再试一次，仍失败则抛出（api 层转 502）。"""
+    messages = build_quiz_messages(spot, guides)
+    last_exc: Exception | None = None
+    for _ in range(2):
+        try:
+            return parse_quiz(complete_upstream(messages))
+        except Exception as exc:  # noqa: BLE001 - 上游输出异常/网络异常都重试一次
+            last_exc = exc
+    raise RuntimeError(f"quiz generation failed: {sanitize_error(last_exc) if last_exc else 'unknown'}")
+
+
+def detect_boundary(answer: str) -> list[str]:
+    """根据回答文本标记命中了的边界信号（只作前端徽标展示，不改正文）。"""
+    text = str(answer or "")
+    return [label for label, pattern in BOUNDARY_RULES if pattern.search(text)]
 
 
 def sanitize_error(exc: BaseException) -> str:

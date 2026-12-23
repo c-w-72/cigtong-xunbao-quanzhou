@@ -26,6 +26,12 @@
       }
     },
     {
+      "path": "pages/quiz/quiz",
+      "style": {
+        "navigationBarTitleText": "研学小测"
+      }
+    },
+    {
       "path": "pages/passport/passport",
       "style": {
         "navigationBarTitleText": "研学护照"

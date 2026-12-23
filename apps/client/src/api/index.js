@@ -64,3 +64,8 @@ export function updateMe(payload) {
 export function fetchAiWelcome(spotId) {
   return get('/ai/welcome', spotId ? { spot_id: spotId } : null)
 }
+
+/** AI 研学小测：按点位讲解词生成 3 道单选题（后端缓存无，每次实时生成，10 次/分钟限流）。 */
+export function generateQuiz(spotId, options = {}) {
+  return post('/ai/quiz', { spot_id: spotId }, options)
+}

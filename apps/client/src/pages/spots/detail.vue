@@ -48,6 +48,14 @@
         <text v-if="!guides.length" class="empty">这个点位还没有讲解词。</text>
       </view>
 
+      <view class="quiz-entry" @click="goQuiz">
+        <view class="quiz-entry__body">
+          <text class="quiz-entry__title">📝 研学小测 · AI 出题</text>
+          <text class="quiz-entry__sub">根据本点位讲解词生成 3 道单选题，巩固今天的收获</text>
+        </view>
+        <text class="quiz-entry__go">去挑战 ›</text>
+      </view>
+
       <view class="desc">
         <text class="section__title">详细介绍</text>
         <text class="desc__text">{{ spot.description }}</text>
@@ -121,6 +129,12 @@ function goCheckin() {
 
 function goAi() {
   uni.navigateTo({ url: `/pages/ai/chat?spot_id=${spotId.value}` })
+}
+
+function goQuiz() {
+  stopSpeaking()
+  speakingKey.value = ''
+  uni.navigateTo({ url: `/pages/quiz/quiz?spot_id=${spotId.value}` })
 }
 
 function goAr() {
@@ -355,6 +369,43 @@ onHide(() => {
 .empty {
   color: #9ca3af;
   font-size: 13px;
+}
+
+.quiz-entry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 20px 0;
+  padding: 14px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #0b3c5d, #1f7a6e);
+}
+
+.quiz-entry__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.quiz-entry__title {
+  display: block;
+  color: #f7f3ea;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.quiz-entry__sub {
+  display: block;
+  margin-top: 4px;
+  color: #cfe3dc;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.quiz-entry__go {
+  flex-shrink: 0;
+  color: #e9c46a;
+  font-size: 13px;
+  font-weight: 700;
 }
 
 .desc {

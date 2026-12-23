@@ -247,6 +247,31 @@
     .btn--primary { background: var(--navy); color: #fff; }
     .btn--ghost { background: #eef4f1; color: var(--teal); border: 1px solid #cfe3dc; }
     .btn[disabled] { opacity: 0.55; }
+    .btn--photo { margin-top: 10px; width: 100%; background: #e9c46a; color: #20160a; border: none; }
+    .poster {
+      position: fixed;
+      inset: 0;
+      z-index: 45;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(4, 18, 28, 0.88);
+    }
+    .poster__box {
+      width: 100%;
+      max-width: 400px;
+      max-height: 92vh;
+      overflow-y: auto;
+      padding: 14px;
+      border-radius: 18px;
+      background: #fffdf9;
+      text-align: center;
+    }
+    .poster__img { display: block; width: 100%; border-radius: 12px; }
+    .poster__tip { margin: 8px 0 0; color: #6b7280; font-size: 12px; }
+    .poster__actions { display: flex; gap: 10px; margin-top: 10px; }
+    .poster__actions .btn { text-decoration: none; }
     .toast {
       position: fixed;
       z-index: 40;
@@ -300,9 +325,21 @@
       <button class="btn btn--ghost" id="speakBtn" type="button">🔊 朗读讲解</button>
       <a class="btn btn--primary" id="checkinLink" href="#">📍 去盖章</a>
     </div>
+    <button class="btn btn--photo" id="photoBtn" type="button">📸 生成 AR 打卡纪念照</button>
   </section>
 
   <div class="toast hidden" id="toast"></div>
+
+  <div class="poster hidden" id="poster">
+    <div class="poster__box">
+      <img class="poster__img" id="posterImg" alt="AR 打卡纪念照" />
+      <p class="poster__tip">长按图片保存到相册，或点「保存图片」</p>
+      <div class="poster__actions">
+        <a class="btn btn--primary" id="posterSave" download>⬇️ 保存图片</a>
+        <button class="btn btn--ghost" id="posterClose" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
 
   <script src="/static/ar/jsQR.js"></script>
   <script>
@@ -673,10 +710,104 @@
 
       function resetScan() {
         stopSpeak()
+        $('poster').classList.add('hidden')
         hideCard()
         recognized = false
         setHint('将镜头对准点位的「AR 识别卡」')
         beginScan()
+      }
+
+      function drawCover(g, source, w, h) {
+        var sw = source.videoWidth
+        var sh = source.videoHeight
+        var scale = Math.max(w / sw, h / sh)
+        var dw = sw * scale
+        var dh = sh * scale
+        g.drawImage(source, (w - dw) / 2, (h - dh) / 2, dw, dh)
+      }
+
+      /** 把当前一帧实景画面 + 点位名/日期/印章合成一张 720×1080 的打卡纪念照（PNG）。 */
+      function makePoster() {
+        if (!currentSpot) return
+        var w = 720
+        var h = 1080
+        var canvas = document.createElement('canvas')
+        canvas.width = w
+        canvas.height = h
+        var g = canvas.getContext('2d')
+        var drew = false
+        if (video.readyState >= 2 && video.videoWidth && video.videoHeight) {
+          try { drawCover(g, video, w, h); drew = true } catch (e) { drew = false }
+        }
+        if (!drew) {
+          // 无摄像头帧时（桌面联调）用品牌渐变兜底，保证纪念照仍可生成
+          var bg = g.createLinearGradient(0, 0, w, h)
+          bg.addColorStop(0, '#0b3c5d')
+          bg.addColorStop(1, '#1f7a6e')
+          g.fillStyle = bg
+          g.fillRect(0, 0, w, h)
+        }
+        var shade = g.createLinearGradient(0, h * 0.42, 0, h)
+        shade.addColorStop(0, 'rgba(7,21,31,0)')
+        shade.addColorStop(1, 'rgba(7,21,31,0.92)')
+        g.fillStyle = shade
+        g.fillRect(0, h * 0.42, w, h * 0.58)
+
+        g.textAlign = 'left'
+        g.fillStyle = '#e9c46a'
+        g.font = 'bold 26px "Microsoft YaHei", sans-serif'
+        g.fillText('刺桐寻宝 · 泉州世遗研学', 44, 70)
+
+        // 右上角“已识卡”印章
+        g.save()
+        g.translate(w - 100, 100)
+        g.rotate(-0.18)
+        g.strokeStyle = '#e76f51'
+        g.lineWidth = 6
+        g.beginPath()
+        g.arc(0, 0, 62, 0, Math.PI * 2)
+        g.stroke()
+        g.fillStyle = '#e76f51'
+        g.textAlign = 'center'
+        g.font = 'bold 28px "Songti SC", serif'
+        g.fillText('已识卡', 0, 4)
+        g.font = '18px "Microsoft YaHei", sans-serif'
+        g.fillText('刺桐寻宝', 0, 30)
+        g.restore()
+
+        g.textAlign = 'left'
+        g.fillStyle = 'rgba(255,255,255,0.35)'
+        g.fillRect(44, h - 250, w - 88, 2)
+        g.fillStyle = '#ffffff'
+        g.font = 'bold 62px "Songti SC", "STSong", serif'
+        g.fillText(currentSpot.name || '', 44, h - 176)
+        g.font = '26px "Microsoft YaHei", sans-serif'
+        g.fillStyle = '#e5e7eb'
+        g.fillText(
+          [currentSpot.district, currentSpot.category].filter(Boolean).join(' · '),
+          44,
+          h - 126
+        )
+        if (userPos && currentSpot.lat != null && currentSpot.lng != null) {
+          var dist = haversine(userPos.lat, userPos.lng, currentSpot.lat, currentSpot.lng)
+          g.fillStyle = '#e9c46a'
+          g.font = 'bold 24px "Microsoft YaHei", sans-serif'
+          g.fillText('距我 ' + formatDistance(dist) + ' · AR 实景识卡打卡', 44, h - 82)
+        }
+        var now = new Date()
+        var pad = function (n) { return (n < 10 ? '0' : '') + n }
+        var dateText = now.getFullYear() + '.' + pad(now.getMonth() + 1) + '.' + pad(now.getDate())
+        g.fillStyle = '#f3f4f6'
+        g.font = '22px "Microsoft YaHei", sans-serif'
+        g.fillText(dateText + '　|　方向与距离仅作研学参考', 44, h - 36)
+
+        var url = canvas.toDataURL('image/png')
+        $('posterImg').src = url
+        $('posterSave').href = url
+        $('posterSave').download =
+          'citong-ar-' + currentSpot.id + '-' + dateText.replace(/\./g, '') + '.png'
+        $('poster').classList.remove('hidden')
+        stopSpeak()
       }
 
       $('geoBtn').addEventListener('click', startGeo)
@@ -685,10 +816,15 @@
       $('resetBtn').addEventListener('click', resetScan)
       $('cardClose').addEventListener('click', function () {
         stopSpeak()
+        $('poster').classList.add('hidden')
         hideCard()
         recognized = false
         setHint('已关闭讲解卡，可继续扫描或使用地理导航')
         beginScan()
+      })
+      $('photoBtn').addEventListener('click', makePoster)
+      $('posterClose').addEventListener('click', function () {
+        $('poster').classList.add('hidden')
       })
 
       if (!window.isSecureContext) {
