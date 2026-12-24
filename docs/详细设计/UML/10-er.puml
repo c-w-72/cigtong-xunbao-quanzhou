@@ -1,0 +1,93 @@
+﻿@startuml
+' 刺桐寻宝 · 泉州世遗研学 v1.5 — 小组研学任务与学情看板：E-R 图（IE 记法，数据库设计补充）
+hide circle
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam defaultFontSize 12
+skinparam nodesep 34
+skinparam ranksep 42
+skinparam entity {
+  BackgroundColor #FBFDFC
+  BorderColor #0B3C5D
+  FontColor #102A43
+  AttributeFontSize 10.5
+}
+skinparam ArrowColor #1F7A6E
+title E-R 图：小组任务模块涉及的数据表与关系（IE 记法）
+
+entity "study_task\n小组研学任务" as T {
+  * id : BIGINT UNSIGNED <<PK>>
+  --
+  * title : VARCHAR(100)
+  * group_name : VARCHAR(50)
+  * spot_ids : VARCHAR(500)  「有序逗号串」
+  * join_code : CHAR(6)  <<UNIQUE>>
+  deadline : DATETIME NULL
+  * status : TINYINT(1)  「1 进行中 / 0 已结束」
+  * created_by : VARCHAR(50)
+  * create_time : DATETIME
+  * update_time : DATETIME
+}
+
+entity "study_task_member\n任务成员关系" as M {
+  * id : BIGINT UNSIGNED <<PK>>
+  --
+  * task_id : BIGINT UNSIGNED <<FK>>
+  * user_id : BIGINT UNSIGNED <<FK>>
+  * join_time : DATETIME
+  --
+  <<UNIQUE(task_id, user_id)>>
+}
+
+entity "user\n学生设备用户（既有）" as U {
+  * id : BIGINT UNSIGNED <<PK>>
+  --
+  * device_id : CHAR(36) <<UNIQUE>>
+  * nickname : VARCHAR(50)
+  * avatar : VARCHAR(255)
+  * status : TINYINT(1)
+  * create_time / last_active_time : DATETIME
+}
+
+entity "checkin\n盖章行为日志（既有）" as C {
+  * id : BIGINT UNSIGNED <<PK>>
+  --
+  * user_id : BIGINT UNSIGNED <<FK>>
+  * spot_id : BIGINT UNSIGNED <<FK>>
+  * lat / lng : DECIMAL(10,6)
+  * distance_m / radius_m : INT UNSIGNED
+  * checkin_time : DATETIME
+}
+
+entity "scenic_spot\n研学点位（既有）" as S {
+  * id : BIGINT UNSIGNED <<PK>>
+  --
+  * name : VARCHAR(100) <<UNIQUE>>
+  * district / category : VARCHAR(32)
+  * lat / lng : DECIMAL(10,6)
+  * status : TINYINT(1)
+  * sort_order : INT
+}
+
+entity "admin\n管理员（既有）" as A {
+  * id : BIGINT UNSIGNED <<PK>>
+  --
+  * username : VARCHAR(50) <<UNIQUE>>
+  * name : VARCHAR(50)
+  * status : TINYINT(1)
+}
+
+T ||--o{ M : "包含（1 : N）\nFK task_id\nON DELETE CASCADE"
+U ||--o{ M : "加入（1 : N）\nFK user_id\nON DELETE RESTRICT"
+U ||--o{ C : "产生（1 : N）\nFK user_id RESTRICT"
+S ||--o{ C : "被盖章（1 : N）\nFK spot_id RESTRICT"
+T }o..o{ S : "spot_ids 逻辑引用（0..30 个）\n无外键；按数组顺序解释"
+A ||..o{ T : "created_by 记录管理员姓名/用户名的文本快照\n无外键"
+note bottom of T
+  额外索引：UNIQUE uk_join_code(join_code)
+  KEY idx_status_deadline(status, deadline)
+  KEY idx_create_time(create_time)
+  study_task_member：UNIQUE uk_task_user(task_id, user_id)、KEY idx_member_user(user_id)
+end note
+@enduml

@@ -1,0 +1,80 @@
+@startuml
+' 刺桐寻宝 · 泉州世遗研学 v1.5 — 小组研学任务与学情看板：组件图
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam defaultFontSize 12
+skinparam componentStyle rectangle
+skinparam nodesep 26
+skinparam ranksep 40
+skinparam component {
+  BackgroundColor #F7F3EA
+  BorderColor #0B3C5D
+  FontColor #102A43
+}
+skinparam package {
+  BackgroundColor #FCFCFA
+  BorderColor #9DB5AE
+  FontColor #0B3C5D
+}
+skinparam database {
+  BackgroundColor #E8F1EE
+  BorderColor #0B3C5D
+  FontColor #0B3C5D
+}
+skinparam ArrowColor #1F7A6E
+title 组件图：小组研学任务与学情看板的分层组件与依赖
+
+package "教师端 SPA（Vue 3 + Element Plus）" {
+  [TasksView.vue\n小组任务 · 学情看板] as AdminView
+  [admin/src/api\nfetchTasks / createTask / fetchTask\npatchTaskStatus / deleteTask] as AdminApi
+  [admin/src/utils/request.js\nBearer JWT / 统一响应拦截] as AdminReq
+}
+
+package "学生端 H5（uni-app · Vue 3）" {
+  [pages/tasks/tasks.vue\n我的任务 · 邀请码加入] as StuView
+  [client/src/api/index.js\njoinStudyTask / fetchMyTasks] as StuApi
+  [client/src/utils/request.js\nX-Device-Id / 统一错误提示] as StuReq
+}
+
+package "Flask 后端（apps/server/app）" {
+  [auth.py\n@admin_required\n@device_required(write)] as Auth
+  [api/tasks.py\nstudy_tasks_bp\nREST API / _compose] as TasksApi
+  [api/checkins.py\n既有打卡接口] as CheckinApi
+  [repositories/study_tasks.py\nStudyTasksRepository] as TaskRepo
+  [repositories/users.py · spots.py\n设备号脱敏 mask_device / 点位读取] as OtherRepo
+  [response.py · errors.py\nok / page_data / BizError] as Resp
+}
+
+database "MySQL 8 · haisi_tour_student\nstudy_task · study_task_member\nuser · checkin · scenic_spot · admin" as DB
+
+' 前端内部依赖
+AdminView --> AdminApi
+AdminApi --> AdminReq
+StuView --> StuApi
+StuApi --> StuReq
+
+' 浏览器到后端 REST
+AdminReq --> TasksApi : JSON /api/admin/tasks**\nJWT Bearer
+StuReq --> TasksApi : JSON /api/tasks/join\n/api/tasks/mine · X-Device-Id
+
+' 后端内部依赖
+TasksApi ..> Auth : 认证/授权
+TasksApi ..> TaskRepo : 参数化 SQL 调用
+TasksApi ..> OtherRepo : 点位存在性/展示字段\n成员脱敏
+TasksApi ..> Resp : 统一响应\nBizError 业务错误
+
+' 数据访问
+TaskRepo --> DB : study_task / study_task_member\n读写；invite code 唯一键
+TaskRepo --> DB : checkin 只读聚合\n(MAX(checkin_time) GROUP BY)
+TaskRepo --> DB : user / scenic_spot 只读关联
+CheckinApi --> DB : INSERT INTO checkin\n（既有盖章流程）
+
+note right of TasksApi
+  tasks.py 不直接拼 SQL：
+  API 负责校验、生成邀请码、组织返回；
+  StudyTasksRepository 只负责数据访问；
+  _compose 在查询时按成员×checkin 实时派生学情。
+  学生打卡仍走既有 checkins 蓝图，本模块不新增打卡入口/表。
+end note
+@enduml

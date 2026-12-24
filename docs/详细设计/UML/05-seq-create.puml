@@ -1,0 +1,70 @@
+@startuml
+' 刺桐寻宝 · 泉州世遗研学 v1.5 — 小组研学任务与学情看板：顺序图 1（教师新建任务）
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam defaultFontSize 12
+skinparam Padding 4
+skinparam sequence {
+  ArrowColor #1F7A6E
+  LifeLineBorderColor #0B3C5D
+  ParticipantBorderColor #0B3C5D
+  ParticipantBackgroundColor #EEF4F1
+  ParticipantFontColor #0B3C5D
+  ActorBorderColor #0B3C5D
+  ActorBackgroundColor #FFF1E6
+  ActorFontColor #0B3C5D
+  BoundaryBackgroundColor #F7F3EA
+  BoundaryBorderColor #0B3C5D
+  ControlBackgroundColor #FDF2E9
+  ControlBorderColor #B45309
+  DatabaseBackgroundColor #E8F1EE
+  DatabaseBorderColor #0B3C5D
+  GroupBorderColor #9DB5AE
+  GroupBackgroundColor #FBFDFC
+}
+title 顺序图：教师新建小组研学任务
+
+actor "教师" as Teacher
+boundary "TasksView\n（教师端页面）" as View
+control "study_tasks_bp\nadmin_create_task" as API
+participant "StudyTasks\nRepository" as Repo
+database "MySQL 8\nstudy_task" as DB
+
+Teacher -> View : 填写表单并点击「发布任务并生成邀请码」
+View -> View : 前端必填校验\n（标题 / 小组名 / 至少一个点位）
+View -> API : POST /api/admin/tasks\nAuthorization: Bearer <JWT>\n{title, group_name, spot_ids, deadline}
+activate API
+API -> API : @admin_required 校验令牌与管理员状态
+API -> API : 校验 title ≤ 100、group_name ≤ 50\n解析 spot_ids（非空正整数、去重、≤30）\n解析 deadline（可空；日期归一为当日 23:59:59）
+alt 任一字段校验失败
+  API --> View : 400 {code:400, message:"参数错误", errors:[{field,message}]}
+  View --> Teacher : 请求拦截器统一提示错误
+else 校验通过
+  loop 最多尝试 40 次，直到邀请码未占用
+    API -> Repo : code_exists(code)
+    activate Repo
+    Repo -> DB : SELECT 1 FROM study_task WHERE join_code = ?
+    DB --> Repo : 有/无记录
+    Repo --> API : boolean
+    deactivate Repo
+  end
+  API -> Repo : create(title, group_name, spot_ids,\njoin_code, deadline, created_by)
+  activate Repo
+  Repo -> DB : INSERT INTO study_task (…, status=1, created_by)
+  DB --> Repo : 自增 task_id
+  Repo --> API : task_id
+  deactivate Repo
+  API -> Repo : get_by_id(task_id)
+  activate Repo
+  Repo -> DB : SELECT … , (deadline < NOW()) AS overdue\nWHERE id = ?
+  DB --> Repo : study_task 行
+  Repo --> API : StudyTask（含 overdue）
+  deactivate Repo
+  API -> API : _compose([task], include_members=True)\n补充 spots、进度、成员与邀请码
+  API --> View : 200 {code:0, data:{id, title, group_name, join_code,\nspots:[…], progress_percent:0, members:[]}}
+  deactivate API
+  View -> View : 关闭对话框；ElMessage 显示邀请码\nreload(1) 刷新列表
+  View --> Teacher : 看板新增一条任务（进度 0%，邀请码可见）
+end
+@enduml

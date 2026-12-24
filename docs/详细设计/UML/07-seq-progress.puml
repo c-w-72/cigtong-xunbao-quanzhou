@@ -1,0 +1,78 @@
+﻿@startuml
+' 刺桐寻宝 · 泉州世遗研学 v1.5 — 小组研学任务与学情看板：顺序图 3（学情实时派生）
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam defaultFontSize 12
+skinparam Padding 4
+skinparam sequence {
+  ArrowColor #1F7A6E
+  LifeLineBorderColor #0B3C5D
+  ParticipantBorderColor #0B3C5D
+  ParticipantBackgroundColor #EEF4F1
+  ParticipantFontColor #0B3C5D
+  ActorBorderColor #0B3C5D
+  ActorBackgroundColor #FFF1E6
+  ActorFontColor #0B3C5D
+  BoundaryBackgroundColor #F7F3EA
+  BoundaryBorderColor #0B3C5D
+  ControlBackgroundColor #FDF2E9
+  ControlBorderColor #B45309
+  DatabaseBackgroundColor #E8F1EE
+  DatabaseBorderColor #0B3C5D
+  GroupBorderColor #9DB5AE
+  GroupBackgroundColor #FBFDFC
+}
+title 顺序图：学生盖章写日志 → 教师查询时实时派生学情
+
+actor "学生" as Student
+boundary "既有打卡接口\nPOST /api/checkins" as CheckinAPI
+database "MySQL 8\ncheckin / study_task / study_task_member" as DB
+actor "教师" as Teacher
+boundary "TasksView\n教师端看板 / 学情抽屉" as View
+control "study_tasks_bp\nadmin_list_tasks / admin_task_detail" as API
+participant "StudyTasks\nRepository" as Repo
+
+== 第一阶段：既有打卡模块只写 checkin（不触碰任务进度） ==
+Student -> CheckinAPI : 提交 {spot_id, lat, lng}
+CheckinAPI -> DB : Haversine 校验（≤500 米）\nINSERT INTO checkin
+DB --> CheckinAPI : checkin_id
+CheckinAPI --> Student : 200 盖章成功
+note over DB : checkin 是进度的唯一事实来源；\n本模块不维护 progress 冗余字段
+
+== 第二阶段：教师查看看板或学情详情（查询时计算） ==
+Teacher -> View : 进入页面 / 筛选 / 分页 / 点击「刷新」或「学情」
+View -> API : GET /api/admin/tasks?page=1&page_size=10&status=&keyword=\n或 GET /api/admin/tasks/{id}\nAuthorization: Bearer <JWT>
+activate API
+API -> API : @admin_required 校验；解析 page/page_size/status/keyword
+API -> Repo : list_admin(page, page_size, status, keyword)\n或 get_by_id(task_id)
+activate Repo
+Repo -> DB : SELECT … , (deadline < NOW()) AS overdue\nFROM study_task ORDER BY id DESC LIMIT ? OFFSET ?
+DB --> Repo : tasks[] + total（id 倒序）
+Repo --> API : tasks（无进度字段）
+deactivate Repo
+
+API -> Repo : members_for_tasks(task_ids)
+activate Repo
+Repo -> DB : SELECT m.task_id, m.user_id, m.join_time,\nu.nickname, u.device_id, u.status\nFROM study_task_member m JOIN `user` u …\nORDER BY join_time, id
+DB --> Repo : 成员行
+Repo --> API : members[]（device_id 经 mask_device 脱敏）
+deactivate Repo
+
+API -> Repo : checkin_pairs(user_ids)
+activate Repo
+Repo -> DB : SELECT user_id, spot_id, MAX(checkin_time)\nFROM checkin WHERE user_id IN (…)\nGROUP BY user_id, spot_id
+DB --> Repo : 每个成员在每个点位的最新盖章时间
+Repo --> API : pairs[]
+deactivate Repo
+
+API -> API : _compose(tasks, viewer_id, include_members)\n• 按任务 spot_ids 顺序匹配 pairs\n• done = 该站任一成员有记录\n• done_by =「昵称（MM-DD HH:MM）」\n• completed_spots = done 的站数；active_members = 有记录成员数\n• progress_percent = round(完成 / 总站数 × 100)\n• include_members → 每成员自己的 completed_spots
+alt 无成员 / 无盖章
+  API --> View : 200 progress_percent=0\nspots[].done=false，members 可能为空
+else 有成员 / 有盖章
+  API --> View : 200 {code:0, data:{list:[…]}}\n含进度、活跃人数、逐站完成人、成员个人完成
+end
+deactivate API
+View -> View : 渲染进度条、状态/逾期标签、邀请码\n学情抽屉展示逐站完成人与成员表
+View --> Teacher : 学情看板
+@enduml

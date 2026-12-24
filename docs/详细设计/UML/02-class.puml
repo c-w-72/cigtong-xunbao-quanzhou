@@ -1,0 +1,121 @@
+@startuml
+' 刺桐寻宝 · 泉州世遗研学 v1.5 — 小组研学任务与学情看板：类图（后端核心类与实体）
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam defaultFontSize 12
+skinparam classAttributeIconSize 0
+skinparam nodesep 30
+skinparam ranksep 32
+skinparam packageStyle rectangle
+skinparam class {
+  BackgroundColor #FBFDFC
+  BorderColor #0B3C5D
+  ArrowColor #1F7A6E
+  FontColor #102A43
+  HeaderBackgroundColor #E8F1EE
+  AttributeFontSize 11
+}
+skinparam package {
+  BackgroundColor #FCFCFA
+  BorderColor #9DB5AE
+  FontColor #0B3C5D
+}
+
+package "接口层（Flask 蓝图 study_tasks_bp）" {
+  class "StudyTasksAPI" as API <<control>> {
+    + admin_list_tasks()
+    + admin_create_task()
+    + admin_task_detail(task_id)
+    + admin_set_task_status(task_id)
+    + admin_delete_task(task_id)
+    + join_task()
+    + my_tasks()
+    - _parse_deadline(raw)
+    - _parse_spot_ids(raw)
+    - _new_join_code()
+    - _compose(tasks, viewer_id, include_members)
+  }
+}
+
+package "数据访问层（repositories）" {
+  class "StudyTasksRepository" as Repo <<repository>> {
+    + code_exists(code) : bool
+    + create(data) : int
+    + get_by_id(id) : StudyTask | null
+    + get_by_code(code) : StudyTask | null
+    + list_admin(page, page_size, status, keyword)
+    + list_for_user(user_id) : StudyTask[]
+    + add_member(task_id, user_id) : int
+    + members_for_tasks(task_ids) : Member[]
+    + checkin_pairs(user_ids) : Pair[]
+    + set_status(task_id, status) : int
+    + delete_task(task_id) : int
+  }
+}
+
+package "领域实体 / 持久化对象（MySQL 表）" {
+  class "StudyTask" as StudyTask <<entity>> {
+    + id : bigint <<PK>>
+    + title : varchar(100)
+    + group_name : varchar(50)
+    + spot_ids : varchar(500)
+    + join_code : char(6) <<UNIQUE>>
+    + deadline : datetime [0..1]
+    + status : tinyint
+    + created_by : varchar(50)
+    + create_time / update_time : datetime
+  }
+  class "StudyTaskMember" as Member <<entity>> {
+    + id : bigint <<PK>>
+    + task_id : bigint <<FK>>
+    + user_id : bigint <<FK>>
+    + join_time : datetime
+  }
+  class "User（既有）" as User <<entity>> {
+    + id : bigint <<PK>>
+    + device_id : char(36) <<UNIQUE>>
+    + nickname : varchar(50)
+    + status : tinyint
+  }
+  class "Checkin（既有）" as Checkin <<entity>> {
+    + id : bigint <<PK>>
+    + user_id : bigint <<FK>>
+    + spot_id : bigint <<FK>>
+    + checkin_time : datetime
+  }
+  class "ScenicSpot（既有）" as Spot <<entity>> {
+    + id : bigint <<PK>>
+    + name : varchar(100)
+    + district / category
+    + status : tinyint
+  }
+  class "Admin（既有）" as Admin <<entity>> {
+    + id : bigint <<PK>>
+    + username : varchar(50)
+    + name : varchar(50)
+  }
+}
+
+API ..> Repo : 调用（参数化 SQL）
+API ..> Admin : 读取当前管理员\ncreated_by 记录姓名快照
+Repo ..> StudyTask : 读写
+Repo ..> Member : INSERT IGNORE / JOIN
+Repo ..> User : JOIN 读取昵称、状态
+Repo ..> Checkin : 只读聚合 MAX(checkin_time)
+Repo ..> Spot : 校验存在 / 读取展示字段
+StudyTask "1" *-- "0..*" Member : 包含\nFK CASCADE
+User "1" *-- "0..*" Member : 加入\nFK RESTRICT
+User "1" -- "0..*" Checkin : 产生
+Spot "1" -- "0..*" Checkin : 被盖章
+StudyTask "0..*" ..> "1..*" Spot : spot_ids 逻辑引用\n无外键（0..30 个，保序）
+Admin "1" ..> "0..*" StudyTask : created_by 文本快照\n无外键
+
+note bottom of StudyTask
+  查询时由 _compose() 追加的派生字段（不落库）：
+  overdue、spots[].done / done_by / my_done、
+  completed_spots、total_spots、members_count、active_members、
+  progress_percent、recent_checkin_time，以及 viewer 的 my_done_spot_ids / my_done_count。
+  前端展示类（TasksView / TasksPage）与调用关系见组件图、部署图。
+end note
+@enduml

@@ -1,0 +1,44 @@
+@startuml
+' 刺桐寻宝 · 泉州世遗研学 v1.5 — 小组研学任务与学情看板：状态机图（任务生命周期）
+hide empty description
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam defaultFontSize 13
+skinparam state {
+  BackgroundColor #F7F3EA
+  BorderColor #0B3C5D
+  FontColor #102A43
+  ArrowColor #1F7A6E
+  StartColor #1F7A6E
+  EndColor #0B3C5D
+}
+
+state "进行中（可加入）\nstatus = 1, overdue = false" as Active
+state "已逾期（不可加入）\nstatus = 1, overdue = true" as Overdue
+state "已结束（不可加入）\nstatus = 0" as Ended
+
+[*] --> Active : 教师新建任务\nINSERT status = 1
+Active --> Overdue : after(deadline)\n[deadline 非空且已过]
+Overdue --> Ended : 教师结束任务\nPATCH status = 0
+Active --> Ended : 教师结束任务\nPATCH status = 0
+Ended --> Active : 教师恢复任务\nPATCH status = 1\n[deadline 为空或尚未到期]
+Ended --> Overdue : 教师恢复任务\nPATCH status = 1\n[deadline 已到期]
+Active --> [*] : 教师删除任务\nDELETE /admin/tasks/{id}
+Overdue --> [*] : 教师删除任务
+Ended --> [*] : 教师删除任务
+
+note right of Overdue
+  overdue 不落库，是查询派生标志：
+  TASK_SELECT 中
+  (t.deadline IS NOT NULL AND t.deadline < NOW()) AS overdue
+  学生加入校验：status != 1 或 overdue 均返回 400
+  看板标签：status=0 → 已结束；否则 overdue → 已逾期；否则 进行中
+end note
+
+note bottom of Ended
+  状态持久化仅 status（1 进行中 / 0 已结束），deadline 可空；
+  所有迁移均由管理员 PATCH /api/admin/tasks/{id}/status 触发；
+  删除任务只级联删除 study_task_member，不删除既有 checkin 记录。
+end note
+@enduml

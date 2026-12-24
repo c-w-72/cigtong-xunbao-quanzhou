@@ -1,0 +1,56 @@
+@startuml
+' 刺桐寻宝 · 泉州世遗研学 v1.5 — 小组研学任务与学情看板：部署图
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam defaultFontSize 12
+skinparam node {
+  BackgroundColor #F7F3EA
+  BorderColor #0B3C5D
+  FontColor #0B3C5D
+}
+skinparam component {
+  BackgroundColor #EEF4F1
+  BorderColor #1F7A6E
+  FontColor #102A43
+}
+skinparam database {
+  BackgroundColor #FFF4E8
+  BorderColor #B45309
+  FontColor #7C2D12
+}
+skinparam ArrowColor #1F7A6E
+skinparam nodesep 36
+skinparam ranksep 46
+title 部署图：小组研学任务与学情看板（本地/答辩演示环境）
+
+node "教师端客户端\n桌面浏览器（Chrome / Edge）" as TeacherPC {
+  component "管理端 SPA\nVue Router /tasks 页面\nJWT 登录态（localStorage）" as AdminSPA
+}
+
+node "学生端客户端\n手机浏览器 HTTPS 或 PC localhost" as StudentPhone {
+  component "H5 应用\nuni-app Vue 3\nhaisi_device_id（localStorage）" as StuH5
+}
+
+node "演示主机（Windows）" as Host {
+  node "Vite 开发服务器（Node）" as Vite {
+    component "管理端 :5173\n代理 /api、/static、/uploads" as AdminDev
+    component "学生端 :5174（HTTPS 证书）\n:5175（HTTP localhost）\n代理 /api" as StuDev
+  }
+  node "Flask 应用服务器 :5000\napps/server/run.py" as Flask {
+    component "REST API 蓝图\n/api/admin/tasks**\n/api/tasks/join · /mine\n/api/checkins/**（既有）" as API
+    component "其他蓝图与静态资源\n/spots /ai /static/map …" as Static
+  }
+  node "MySQL 8 :3306\nhaisi_tour_student" as MySQL {
+    database "InnoDB（utf8mb4，time_zone +08:00）\nstudy_task · study_task_member\nuser · checkin · scenic_spot · admin …" as DB
+  }
+}
+
+AdminSPA --> AdminDev : 浏览器加载页面/资源\nHTTP
+StuH5 --> StuDev : 加载页面/资源\nHTTPS（手机）或 HTTP（localhost）
+AdminDev --> API : 反向代理 /api\n→ http://127.0.0.1:5000
+StuDev --> API : 反向代理 /api\n→ http://127.0.0.1:5000
+API --> DB : PyMySQL 连接\n参数化 SQL；NOW() 计算 overdue
+AdminSPA ..> API : fetch JSON（经代理）\nAuthorization: Bearer <token>
+StuH5 ..> API : uni.request JSON（经代理）\nX-Device-Id: <UUID>
+@enduml

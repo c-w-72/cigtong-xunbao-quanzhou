@@ -1,0 +1,88 @@
+@startuml
+' 刺桐寻宝 · 泉州世遗研学 v1.5 — 小组研学任务与学情看板：顺序图 2（学生凭邀请码加入）
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam defaultFontSize 12
+skinparam Padding 4
+skinparam sequence {
+  ArrowColor #1F7A6E
+  LifeLineBorderColor #0B3C5D
+  ParticipantBorderColor #0B3C5D
+  ParticipantBackgroundColor #EEF4F1
+  ParticipantFontColor #0B3C5D
+  ActorBorderColor #0B3C5D
+  ActorBackgroundColor #FFF1E6
+  ActorFontColor #0B3C5D
+  BoundaryBackgroundColor #F7F3EA
+  BoundaryBorderColor #0B3C5D
+  ControlBackgroundColor #FDF2E9
+  ControlBorderColor #B45309
+  DatabaseBackgroundColor #E8F1EE
+  DatabaseBorderColor #0B3C5D
+  GroupBorderColor #9DB5AE
+  GroupBackgroundColor #FBFDFC
+}
+title 顺序图：学生凭邀请码加入小组任务（幂等）
+
+actor "学生" as Student
+boundary "TasksPage\n（学生端 tasks.vue）" as Page
+control "study_tasks_bp\njoin_task" as API
+participant "device_required\n+ current_user" as Auth
+participant "StudyTasks\nRepository" as Repo
+database "MySQL 8\nstudy_task / study_task_member" as DB
+
+Student -> Page : 输入 6 位邀请码，点击「加入小组」
+Page -> Page : value := trim + upper\nlen(value) == 6 ?\n不为 6 则页内提示，不请求
+Page -> API : POST /api/tasks/join\nX-Device-Id: <UUID>\n{"code":"bcpb34"}
+activate API
+API -> Auth : @device_required(write=True)
+activate Auth
+Auth -> DB : 按 device_id 查询用户\n（首次访问自动建档）
+DB --> Auth : user 行
+Auth --> API : user_id（或 401/403）
+deactivate Auth
+
+alt 设备无效 / 用户被停用（写接口）
+  API --> Page : 401 或 403 错误响应
+  Page --> Student : joinError 页内显示
+else 设备有效
+  API -> API : code := strip(code).upper()\nlen(code) == 6 ?
+  alt 长度不等于 6
+    API --> Page : 400 参数错误 {field:"code"}
+    Page --> Student : 「请输入 6 位小组邀请码」
+  else 格式合法
+    API -> Repo : get_by_code(code)
+    activate Repo
+    Repo -> DB : SELECT … , (deadline < NOW()) AS overdue\nFROM study_task WHERE join_code = ?
+    DB --> Repo : study_task 行 / NULL
+    Repo --> API : StudyTask | None
+    deactivate Repo
+    alt 邀请码不存在
+      API --> Page : 404「任务不存在，请检查邀请码」
+    else status != 1（已结束）
+      API --> Page : 400「该小组任务已结束，暂时不能加入」
+    else overdue == true（已逾期）
+      API --> Page : 400「该小组任务已截止，暂时不能加入」
+    else status = 1 且未逾期
+      API -> Repo : add_member(task_id, user_id)
+      activate Repo
+      Repo -> DB : INSERT IGNORE INTO study_task_member\n(task_id, user_id)
+      DB --> Repo : 影响行数 0 或 1\nUNIQUE(task_id,user_id)
+      Repo --> API : inserted
+      deactivate Repo
+      API -> Repo : get_by_id(task_id)
+      activate Repo
+      Repo -> DB : SELECT task …（重新计算 overdue）
+      DB --> Repo : task
+      Repo --> API : StudyTask
+      deactivate Repo
+      API -> API : _compose([task], viewer_id=user_id)\n汇总成员 / checkin pairs\n→ spots[].done、my_done、progress_percent
+      API --> Page : 200 {code:0, data:{…任务卡,\nspots[].my_done, my_done_spot_ids, my_done_count}}\n（重复加入仍返回 200）
+      deactivate API
+      Page -> Page : uni.showToast("已加入「小组名」")\nload() 重新拉取我的任务
+      Page --> Student : 展示任务卡：小组 1/4（25%）\n我的盖章、逐站状态、下一站
+    end
+  end
+end
+@enduml

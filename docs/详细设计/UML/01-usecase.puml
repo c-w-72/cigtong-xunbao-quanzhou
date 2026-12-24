@@ -1,0 +1,72 @@
+@startuml
+' 刺桐寻宝 · 泉州世遗研学 v1.5 — 小组研学任务与学情看板：用例图
+left to right direction
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam defaultFontSize 13
+skinparam nodesep 26
+skinparam ranksep 54
+skinparam actorStyle awesome
+skinparam actor {
+  BackgroundColor #FFF1E6
+  BorderColor #0B3C5D
+  FontColor #0B3C5D
+}
+skinparam usecase {
+  BackgroundColor #F7F3EA
+  BorderColor #0B3C5D
+  FontColor #102A43
+  ArrowColor #1F7A6E
+}
+skinparam rectangle {
+  BorderColor #1F7A6E
+  BackgroundColor #FBFDFC
+  FontColor #0B3C5D
+}
+skinparam ArrowColor #1F7A6E
+
+actor "教师（管理员）" as Admin
+actor "学生（设备用户）" as Student
+
+rectangle "小组研学任务与学情看板（v1.5）" {
+  usecase "新建小组任务" as UC1
+  usecase "选择主题路线模板\n（或自定义点位顺序）" as UC1A
+  usecase "设置点位 / 截止时间" as UC1B
+  usecase "生成 6 位邀请码" as UC1C
+
+  usecase "查看任务列表\n（筛选 / 搜索 / 分页）" as UC2
+  usecase "查看学情详情\n（逐站完成人 + 成员）" as UC3
+  usecase "结束 / 恢复任务" as UC4
+  usecase "删除任务" as UC5
+  usecase "复制邀请码" as UC9
+
+  usecase "凭邀请码加入任务" as UC6
+  usecase "校验邀请码、状态与截止" as UC6A
+  usecase "查看我的任务与逐站进度" as UC7
+  usecase "计算小组 / 成员进度" as UC3A
+}
+
+Admin --> UC1
+Admin --> UC2
+Admin --> UC3
+Admin --> UC4
+Admin --> UC5
+Admin --> UC9
+Student --> UC6
+Student --> UC7
+
+UC1A .up.> UC1 : <<extend>>\n[可选：套用模板]
+UC1 ..> UC1B : <<include>>
+UC1 ..> UC1C : <<include>>
+UC3 ..> UC3A : <<include>>
+UC6 ..> UC6A : <<include>>
+UC7 ..> UC3A : <<include>>
+
+note bottom of UC3A
+  公共前置：管理端用例经 @admin_required（JWT）；
+  学生端用例经 @device_required（X-Device-Id，写操作校验启用状态）。
+  进度只读派生：小组成员 × 既有 checkin 记录，本模块不新增进度表，
+  也不修改既有打卡规则（500 米半径由 checkin 接口负责）。
+end note
+@enduml

@@ -1,0 +1,39 @@
+@startuml
+' 刺桐寻宝 · 泉州世遗研学 v1.5 — 小组研学任务与学情看板：活动图（学生加入任务）
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam defaultFontSize 12
+skinparam activity {
+  BackgroundColor #F7F3EA
+  BorderColor #0B3C5D
+  DiamondBackgroundColor #FFF4E8
+  DiamondBorderColor #B45309
+  ArrowColor #1F7A6E
+  FontColor #102A43
+  StartColor #1F7A6E
+  EndColor #0B3C5D
+}
+title 活动图：学生凭邀请码加入小组任务
+
+start
+:学生输入 6 位邀请码并点击「加入小组」\n前端先 trim + 转大写并校验长度为 6\n不为 6 则页内提示且不发请求;
+:TasksPage.join()\nPOST /api/tasks/join\nHeader X-Device-Id，Body {code};
+:后端 @device_required(write=True)\n解析设备身份并校验用户状态;
+if (设备有效且账号启用？) then (否)
+  :401 / 403 错误响应\n页内 joinError 显示;
+  stop
+else (是)
+endif
+:code := strip(code).upper()\n按 join_code 查询任务\n（SELECT 同时计算 overdue）;
+if (格式正确、任务存在、status=1 且未逾期？) then (否)
+  :返回 400 / 404 及对应消息\n（field=code / 不存在 / 已结束 / 已截止）\n页内 joinError 显示;
+  stop
+else (是)
+endif
+:INSERT IGNORE INTO study_task_member(task_id, user_id)\n唯一键 (task_id, user_id) 保证重复加入幂等;
+:重新 get_by_id(task_id) + _compose(viewer_id=user_id)\n派生逐站状态、个人 my_done、小组进度;
+:返回 200 {code:0, data:任务卡};
+:前端 toast「已加入「小组名」」\nload() 重新获取并展示「我的任务」进度卡;
+stop
+@enduml
