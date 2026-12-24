@@ -253,7 +253,11 @@ function readGuide(guide) {
     return
   }
   const index = guides.value.findIndex((item) => item.id === guide.id)
-  if (index >= 0) playGuideAt(index)
+  if (index >= 0) {
+    // 手动点另一条讲解的单段“朗读”时退出连播，避免读完后又自动播后续段落
+    continuous.value = false
+    playGuideAt(index)
+  }
 }
 
 onLoad((query) => {

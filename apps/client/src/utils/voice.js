@@ -75,15 +75,18 @@ export function speakText(text, handlers = {}) {
     clearMedia()
     if (handlers.onEnd) handlers.onEnd()
   }
+  let fallbackStarted = false
   const failAll = (message) => {
     if (mySession !== session) return
     activeEnd = null
     clearMedia()
-    if (handlers.onEnd) handlers.onEnd()
+    // 失败只通知 onError（由调用方复位 loading/朗读 UI），不能再触发 onEnd，
+    // 否则连续播放会把失败当正常结束而继续请求下一段。
     if (handlers.onError) handlers.onError(message)
   }
   const fallback = (message) => {
-    if (mySession !== session) return
+    if (mySession !== session || fallbackStarted) return
+    fallbackStarted = true
     clearMedia()
     if (
       typeof window === 'undefined' ||
@@ -98,7 +101,7 @@ export function speakText(text, handlers = {}) {
       utterance.lang = 'zh-CN'
       utterance.rate = Math.min(2, 0.95 * rate)
       utterance.onend = finish
-      utterance.onerror = finish
+      utterance.onerror = () => failAll('浏览器朗读失败')
       window.speechSynthesis.speak(utterance)
     } catch (error) {
       failAll('浏览器朗读不可用')

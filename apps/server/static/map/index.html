@@ -521,7 +521,8 @@
         multiRouteDistance = 0
         multiRouteDuration = 0
         renderRouteSheet()
-        if (userPos) planMultiRoute()
+        // 即使还没定位，也先画出各站之间的路线与里程/时间；定位成功后再自动改为从我出发
+        planMultiRoute()
         notifyProximity()
       }
 
@@ -609,6 +610,13 @@
           html += '<div class="route-info"><span class="route-info__main">正在规划整条路线…</span><span class="route-info__sub">失败时显示站间直线连线</span></div>'
         } else if (multiRouteMode === 'straight') {
           html += '<div class="route-info"><span class="route-info__main">直线合计 ' + formatDistance(multiRouteDistance) + '</span><span class="route-info__sub">路线服务暂不可用，已按顺序用虚线连接各站</span></div>'
+        }
+        var chain = []
+        if (userPos) chain.push({ lat: userPos.lat, lng: userPos.lng })
+        stops.forEach(function (spot) { chain.push({ lat: Number(spot.lat), lng: Number(spot.lng) }) })
+        var straightTotal = multiStraightDistance(chain)
+        if ((multiRouteMode === 'foot' || multiRouteMode === 'car') && straightTotal > 0 && multiRouteDistance > straightTotal * 1.5) {
+          html += '<div class="rt-hint">提示：跨区多站的实际道路可能绕行，估算时长较长时可分段乘车；直线合计约 ' + formatDistance(straightTotal) + '。</div>'
         }
         if (!userPos) {
           html += '<p class="sheet__text">点右上角「📍 我的位置」开启定位，可从你当前位置出发走完整条路线。</p>'

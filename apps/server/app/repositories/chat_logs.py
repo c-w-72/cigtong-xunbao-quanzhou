@@ -138,18 +138,12 @@ def exists(log_id: int) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def _spot_name(spot_id: int | None) -> str | None:
-    """补一个点位名给会话列表；点位已删除时返回 None，不抛错。"""
-    if spot_id is None:
-        return None
-    row = fetch_one("SELECT name FROM scenic_spot WHERE id = %s", (spot_id,))
-    return row["name"] if row else None
-
-
 def list_sessions(user_id: int, page: int = 1, page_size: int = 20) -> tuple[list[dict], int]:
     """按 conversation_id 汇总本设备的会话（标题取第一问，时间倒序）。
 
-    只查当前 user_id 的记录，天然隔离其他设备的会话；没有记录的方向调用方给 404。
+    只查当前 user_id 的记录，天然隔离其他设备的会话；没有记录的调用方给 404。
+    固定最多 4 条查询：COUNT、分组聚合（含最近非空点位/是否有错误）、
+    首问详情批量 IN、点位名批量 IN；会话数再多也不会逐会话 N+1。
     """
     total = int(
         fetch_value(
@@ -163,44 +157,54 @@ def list_sessions(user_id: int, page: int = 1, page_size: int = 20) -> tuple[lis
         return [], 0
     offset = (page - 1) * page_size
     rows = fetch_all(
-        "SELECT conversation_id, COUNT(*) AS turns, MIN(id) AS first_id, MAX(id) AS last_id, "
-        "       MAX(create_time) AS last_time "
-        "FROM chat_log WHERE user_id = %s "
-        "GROUP BY conversation_id ORDER BY last_time DESC, last_id DESC LIMIT %s OFFSET %s",
-        (user_id, page_size, offset),
+        "SELECT c.conversation_id, COUNT(*) AS turns, MIN(c.id) AS first_id, "
+        "       MAX(c.id) AS last_id, MAX(c.create_time) AS last_time, "
+        "       MAX(CASE WHEN c.error_msg <> '' THEN 1 ELSE 0 END) AS has_error, "
+        "       (SELECT c2.spot_id FROM chat_log c2 "
+        "         WHERE c2.user_id = %s AND c2.conversation_id = c.conversation_id "
+        "           AND c2.spot_id IS NOT NULL ORDER BY c2.id DESC LIMIT 1) AS spot_id "
+        "FROM chat_log c WHERE c.user_id = %s "
+        "GROUP BY c.conversation_id ORDER BY last_time DESC, last_id DESC LIMIT %s OFFSET %s",
+        (user_id, user_id, page_size, offset),
     )
+    if not rows:
+        return [], 0
+
+    first_ids = [int(row["first_id"]) for row in rows]
+    placeholders = ",".join(["%s"] * len(first_ids))
+    first_rows = fetch_all(
+        "SELECT id, question, provider, model, create_time FROM chat_log "
+        f"WHERE id IN ({placeholders})",
+        first_ids,
+    )
+    first_by_id = {int(row["id"]): row for row in first_rows}
+
+    spot_ids = sorted({int(row["spot_id"]) for row in rows if row["spot_id"] is not None})
+    spot_names: dict[int, str] = {}
+    if spot_ids:
+        placeholders = ",".join(["%s"] * len(spot_ids))
+        for spot in fetch_all(
+            f"SELECT id, name FROM scenic_spot WHERE id IN ({placeholders})", spot_ids
+        ):
+            spot_names[int(spot["id"])] = spot["name"]
+
     items: list[dict] = []
     for row in rows:
-        first = fetch_one(
-            "SELECT question, answer, provider, model, error_msg, create_time, spot_id "
-            "FROM chat_log WHERE id = %s",
-            (row["first_id"],),
-        )
-        spot_row = fetch_one(
-            "SELECT spot_id FROM chat_log WHERE user_id = %s AND conversation_id = %s "
-            "AND spot_id IS NOT NULL ORDER BY id DESC LIMIT 1",
-            (user_id, row["conversation_id"]),
-        )
-        spot_id = int(spot_row["spot_id"]) if spot_row else None
-        title = str((first or {}).get("question") or "（空问题）").strip().replace("\n", " ")
+        first = first_by_id.get(int(row["first_id"])) or {}
+        title = str(first.get("question") or "（空问题）").strip().replace("\n", " ")
+        spot_id = int(row["spot_id"]) if row["spot_id"] is not None else None
         items.append(
             {
                 "conversation_id": row["conversation_id"],
                 "title": title[:60],
                 "turns": int(row["turns"]),
                 "spot_id": spot_id,
-                "spot_name": _spot_name(spot_id),
+                "spot_name": spot_names.get(spot_id) if spot_id is not None else None,
                 "first_time": fmt_time(first["create_time"]) if first else None,
                 "last_time": fmt_time(row["last_time"]),
-                "provider": (first or {}).get("provider") or "",
-                "model": (first or {}).get("model") or "",
-                "has_error": bool(
-                    fetch_value(
-                        "SELECT 1 FROM chat_log WHERE conversation_id = %s AND user_id = %s "
-                        "AND error_msg <> '' LIMIT 1",
-                        (row["conversation_id"], user_id),
-                    )
-                ),
+                "provider": first.get("provider") or "",
+                "model": first.get("model") or "",
+                "has_error": bool(row["has_error"]),
             }
         )
     return items, total
