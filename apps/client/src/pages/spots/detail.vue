@@ -14,6 +14,9 @@
     </view>
 
     <template v-else>
+      <view v-if="offlineMode" class="offline-banner">
+        📥 离线研学包 · 正在展示 {{ offlineSavedAt }} 下载的讲解词与点位资料；打卡、AI、小测需联网
+      </view>
       <image class="cover" :src="spot.image" mode="aspectFill" />
       <view class="head">
         <text class="title">{{ spot.name }}</text>
@@ -102,6 +105,7 @@ import { computed, ref } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { addFavorite, fetchSpotDetail, removeFavorite } from '../../api/index.js'
 import { findRouteBySpot } from '../../config/routes.js'
+import { getOfflineSpotDetail, readOfflinePack } from '../../utils/offlinePack.js'
 import { speakText, stopSpeaking } from '../../utils/voice.js'
 
 const spotId = ref(0)
@@ -111,6 +115,8 @@ const favorite = ref(false)
 const route = ref(null)
 const state = ref('loading')
 const errorText = ref('')
+const offlineMode = ref(false)
+const offlineSavedAt = ref('')
 const speakingKey = ref('')
 const continuous = ref(false)
 const rate = ref(1)
@@ -188,9 +194,22 @@ async function load() {
     favorite.value = Boolean(data.is_favorite)
     // 路线按名称匹配：主键是自增值，换机器重新导入后 id 会变
     route.value = findRouteBySpot(data.name) || null
+    offlineMode.value = false
     state.value = 'ok'
     uni.setNavigationBarTitle({ title: data.name })
   } catch (error) {
+    const cached = getOfflineSpotDetail(spotId.value)
+    if (cached) {
+      spot.value = cached
+      guides.value = cached.guides || []
+      favorite.value = Boolean(cached.is_favorite)
+      route.value = findRouteBySpot(cached.name) || null
+      offlineMode.value = true
+      offlineSavedAt.value = readOfflinePack()?.savedAt || '之前'
+      state.value = 'ok'
+      uni.setNavigationBarTitle({ title: cached.name })
+      return
+    }
     state.value = 'error'
     errorText.value = error?.message || '加载失败'
   }
@@ -645,5 +664,15 @@ onHide(() => {
   background: #ffffff;
   color: #0b3c5d;
   border: 1px solid #d8d2c4;
+}
+.offline-banner {
+  margin-bottom: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: #fff7e6;
+  border: 1px solid #ecd4a6;
+  color: #8a5a1f;
+  font-size: 11.5px;
+  line-height: 1.6;
 }
 </style>

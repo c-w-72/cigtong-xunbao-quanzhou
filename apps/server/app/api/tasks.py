@@ -192,20 +192,34 @@ def _compose(
             summary["my_done_spot_ids"] = my_done
             summary["my_done_count"] = len(my_done)
         if include_members:
-            summary["members"] = [
-                {
-                    "user_id": member["user_id"],
-                    "nickname": member["nickname"],
-                    "device_id": member["device_id"],
-                    "user_status": member["user_status"],
-                    "join_time": member["join_time"],
-                    "completed_spots": sum(
-                        1 for spot_id in spot_ids
-                        if (member["user_id"], spot_id) in pairs_by_user_spot
-                    ),
-                }
-                for member in task_members
-            ]
+            members_payload = []
+            for member in task_members:
+                done_ids = [
+                    spot_id
+                    for spot_id in spot_ids
+                    if (member["user_id"], spot_id) in pairs_by_user_spot
+                ]
+                times = [
+                    pairs_by_user_spot[(member["user_id"], spot_id)]
+                    for spot_id in done_ids
+                    if pairs_by_user_spot[(member["user_id"], spot_id)]
+                ]
+                members_payload.append(
+                    {
+                        "user_id": member["user_id"],
+                        "nickname": member["nickname"],
+                        "device_id": member["device_id"],
+                        "user_status": member["user_status"],
+                        "join_time": member["join_time"],
+                        "completed_spots": len(done_ids),
+                        "done_spot_ids": done_ids,
+                        "undone_spot_ids": [
+                            spot_id for spot_id in spot_ids if spot_id not in done_ids
+                        ],
+                        "last_checkin_time": max(times) if times else None,
+                    }
+                )
+            summary["members"] = members_payload
         result.append(summary)
     return result
 
@@ -226,11 +240,8 @@ def admin_list_tasks():
     return ok(page_data(_compose(tasks), page, page_size, total))
 
 
-@study_tasks_bp.post("/admin/tasks")
-@admin_required
-def admin_create_task():
-    """POST /api/admin/tasks：发布小组研学任务，返回任务详情（含邀请码）。"""
-    data = json_body()
+def _validate_task_payload(data: dict) -> tuple[str, str, list[int], str | None]:
+    """创建与编辑共用的参数校验；错误字段一次收齐为 BizError(400, errors=…)。"""
     title = str(data.get("title") or "").strip()
     group_name = str(data.get("group_name") or "").strip()
     errors: list[dict] = []
@@ -254,6 +265,15 @@ def admin_create_task():
         errors.extend(exc.errors or [{"field": "deadline", "message": exc.message}])
     if errors:
         raise BizError(400, "参数错误", errors=errors)
+    assert spot_ids is not None
+    return title, group_name, spot_ids, deadline
+
+
+@study_tasks_bp.post("/admin/tasks")
+@admin_required
+def admin_create_task():
+    """POST /api/admin/tasks：发布小组研学任务，返回任务详情（含邀请码）。"""
+    title, group_name, spot_ids, deadline = _validate_task_payload(json_body())
     admin = current_admin()
     created_by = str(admin.get("name") or admin.get("username") or "")
     # _new_join_code 先探测未占用，但探测与 INSERT 之间仍可能有并发撞码；
@@ -277,6 +297,103 @@ def admin_create_task():
         raise BizError(503, "邀请码生成繁忙，请稍后重试")
     task = task_repo.get_by_id(task_id)
     return ok(_compose([task], include_members=True)[0])
+
+
+@study_tasks_bp.put("/admin/tasks/<task_id>")
+@admin_required
+def admin_update_task(task_id: str):
+    """PUT /api/admin/tasks/{id}：编辑标题/小组/路线/截止时间（延期）；不改邀请码与成员。"""
+    task_id_int = path_id(task_id)
+    if not task_repo.get_by_id(task_id_int):
+        raise BizError(404, "任务不存在")
+    title, group_name, spot_ids, deadline = _validate_task_payload(json_body())
+    task_repo.update_fields(
+        task_id_int, title=title, group_name=group_name, spot_ids=spot_ids, deadline=deadline
+    )
+    return ok(
+        _compose([task_repo.get_by_id(task_id_int)], include_members=True)[0]
+    )
+
+
+@study_tasks_bp.get("/admin/tasks/analytics")
+@admin_required
+def admin_task_analytics():
+    """GET /api/admin/tasks/analytics：班级概览、小组排行榜与各站点完成率（取最近 100 条）。"""
+    tasks, total = task_repo.list_admin(1, 100)
+    items = _compose(tasks)
+    active = [item for item in items if item["status"] == 1 and not item["overdue"]]
+    overdue = [item for item in items if item["status"] == 1 and item["overdue"]]
+    finished = [item for item in items if item["status"] == 0]
+    overview = {
+        "total_tasks": total,
+        "active_tasks": len(active),
+        "overdue_tasks": len(overdue),
+        "finished_tasks": len(finished),
+        "total_members": sum(item["members_count"] for item in items),
+        "active_members": sum(item["active_members"] for item in items),
+        "completed_spots": sum(item["completed_spots"] for item in items),
+        "total_spots": sum(item["total_spots"] for item in items),
+        "avg_progress": (
+            round(sum(item["progress_percent"] for item in items) / len(items)) if items else 0
+        ),
+    }
+    ranked = sorted(
+        items,
+        key=lambda item: (
+            -item["progress_percent"],
+            -item["completed_spots"],
+            -item["active_members"],
+            -item["members_count"],
+            item["id"],
+        ),
+    )
+    leaderboard = [
+        {
+            "rank": index,
+            "id": item["id"],
+            "title": item["title"],
+            "group_name": item["group_name"],
+            "progress_percent": item["progress_percent"],
+            "completed_spots": item["completed_spots"],
+            "total_spots": item["total_spots"],
+            "members_count": item["members_count"],
+            "active_members": item["active_members"],
+            "status": item["status"],
+            "overdue": item["overdue"],
+            "recent_checkin_time": item["recent_checkin_time"],
+        }
+        for index, item in enumerate(ranked[:20], start=1)
+    ]
+    spots: dict[int, dict] = {}
+    for item in items:
+        for spot in item["spots"]:
+            entry = spots.setdefault(
+                spot["id"],
+                {
+                    "spot_id": spot["id"],
+                    "name": spot["name"],
+                    "district": spot.get("district", ""),
+                    "category": spot.get("category", ""),
+                    "assigned_tasks": 0,
+                    "completed_tasks": 0,
+                    "completion_rate": 0,
+                },
+            )
+            entry["assigned_tasks"] += 1
+            if spot["done"]:
+                entry["completed_tasks"] += 1
+    spot_stats = []
+    for entry in spots.values():
+        entry["completion_rate"] = round(entry["completed_tasks"] / entry["assigned_tasks"] * 100)
+        spot_stats.append(entry)
+    spot_stats.sort(key=lambda entry: (entry["completion_rate"], entry["name"]))
+    return ok(
+        {
+            "overview": overview,
+            "leaderboard": leaderboard,
+            "spot_stats": spot_stats,
+        }
+    )
 
 
 @study_tasks_bp.get("/admin/tasks/<task_id>")

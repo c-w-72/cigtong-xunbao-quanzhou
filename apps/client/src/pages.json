@@ -54,6 +54,18 @@
       "style": {
         "navigationBarTitleText": "研学护照"
       }
+    },
+    {
+      "path": "pages/achievements/achievements",
+      "style": {
+        "navigationBarTitleText": "研学勋章与成长报告"
+      }
+    },
+    {
+      "path": "pages/offline/offline",
+      "style": {
+        "navigationBarTitleText": "离线研学包"
+      }
     }
   ],
   "globalStyle": {

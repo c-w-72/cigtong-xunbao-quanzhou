@@ -27,6 +27,11 @@
       </view>
     </view>
 
+    <view v-if="offlineMode" class="offline-banner">
+      <text class="offline-banner__text">📥 当前网络不可用，正在展示离线研学包（{{ offlineSavedAt }} 下载）· 仅可阅读点位与讲解词</text>
+      <text class="offline-banner__link" @click="openOfflinePack">管理</text>
+    </view>
+
     <view class="nearby">
       <view class="nearby__head">
         <view class="nearby__titles">
@@ -131,6 +136,10 @@
         <text class="quick__icon">🤖</text>
         <text class="quick__text">问 AI 小导游</text>
       </view>
+      <view class="quick__item" @click="openOfflinePack">
+        <text class="quick__icon">📥</text>
+        <text class="quick__text">离线研学包</text>
+      </view>
     </view>
   </view>
 </template>
@@ -140,6 +149,7 @@ import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { fetchMe, fetchMyCheckins, fetchSpots } from '../../api/index.js'
 import { groupSpotsByRoute } from '../../config/routes.js'
+import { readOfflinePack } from '../../utils/offlinePack.js'
 
 const spots = ref([])
 const routes = computed(() => groupSpotsByRoute(spots.value))
@@ -150,6 +160,8 @@ const checkinCount = ref(0)
 const nearbyState = ref('idle')
 const nearby = ref([])
 const nearbyError = ref('')
+const offlineMode = ref(false)
+const offlineSavedAt = ref('')
 
 const nearbySub = computed(() => {
   if (nearbyState.value === 'locating') return '正在请求定位权限…'
@@ -230,9 +242,18 @@ async function load() {
     const data = await fetchSpots({ page_size: 50 }, { showError: false })
     if (current !== reqSeq) return
     spots.value = data.list
+    offlineMode.value = false
     state.value = 'ok'
   } catch (error) {
     if (current !== reqSeq) return
+    const pack = readOfflinePack()
+    if (pack && Array.isArray(pack.spots) && pack.spots.length) {
+      spots.value = pack.spots
+      offlineMode.value = true
+      offlineSavedAt.value = pack.savedAt || '之前'
+      state.value = 'ok'
+      return
+    }
     state.value = 'error'
     errorText.value = error?.message || '加载失败，请检查网络'
   }
@@ -248,7 +269,13 @@ async function loadProfile() {
     // 「已盖章」按去重点位计，和护照页口径一致；重复盖章不重复计数
     checkinCount.value = new Set((mine.list || []).map((item) => item.spot_id)).size
   } catch {
-    // 资料失败不影响首页主体，静默处理
+    // 资料失败不影响首页主体：有离线包时回退到缓存摘要
+    const pack = readOfflinePack()
+    if (pack && pack.profile) {
+      nickname.value = pack.profile.nickname || '研学同学'
+      checkinCount.value = Number(pack.profile.checkinCount) || 0
+      if (pack.spots && pack.spots.length) offlineMode.value = true
+    }
   }
 }
 
@@ -282,6 +309,10 @@ function openVision() {
 
 function openTasks() {
   uni.navigateTo({ url: '/pages/tasks/tasks' })
+}
+
+function openOfflinePack() {
+  uni.navigateTo({ url: '/pages/offline/offline' })
 }
 
 function openRouteMap(route) {
@@ -751,5 +782,28 @@ onShow(async () => {
   font-size: 10px;
   font-weight: 700;
   white-space: nowrap;
+}
+.offline-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: #fff7e6;
+  border: 1px solid #ecd4a6;
+}
+.offline-banner__text {
+  flex: 1;
+  color: #8a5a1f;
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+.offline-banner__link {
+  flex-shrink: 0;
+  color: #0b3c5d;
+  font-size: 11.5px;
+  font-weight: 700;
 }
 </style>

@@ -9,6 +9,7 @@
  */
 
 import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import uniPlugin from '@dcloudio/vite-plugin-uni'
 
@@ -19,9 +20,22 @@ const https =
   process.env.HTTPS_KEY && process.env.HTTPS_CERT
     ? { key: fs.readFileSync(process.env.HTTPS_KEY), cert: fs.readFileSync(process.env.HTTPS_CERT) }
     : undefined
+const clientRoot = fileURLToPath(new URL('.', import.meta.url))
+
+// uni-app 的 H5 构建不自动复制根目录 public/；生产构建收尾时把 PWA manifest/sw/图标复制到 dist 根，
+// 这样 /manifest.webmanifest、/sw.js 与 /pwa-*.png 才能被浏览器访问。
+const copyPwaPlugin = {
+  name: 'copy-pwa-public',
+  apply: 'build',
+  closeBundle() {
+    const src = `${clientRoot}public`
+    const out = `${clientRoot}dist/build/h5`
+    if (fs.existsSync(src)) fs.cpSync(src, out, { recursive: true, force: true })
+  }
+}
 
 export default defineConfig({
-  plugins: [uni()],
+  plugins: [uni(), copyPwaPlugin],
   server: {
     host: '0.0.0.0',
     // 与管理端 5173 错开，两个前端可以同时启动。
@@ -29,7 +43,8 @@ export default defineConfig({
     ...(https ? { https } : {}),
     proxy: {
       // 把页面里的相对路径转发到同一个后端，开发时不用处理跨域。
-      '/api': { target: 'http://127.0.0.1:5000', changeOrigin: true },
+      // 保留浏览器 Host，个人报告分享链接沿用当前 H5 域名与端口
+      '/api': { target: 'http://127.0.0.1:5000', changeOrigin: false },
       '/static': { target: 'http://127.0.0.1:5000', changeOrigin: true },
       '/uploads': { target: 'http://127.0.0.1:5000', changeOrigin: true }
     }

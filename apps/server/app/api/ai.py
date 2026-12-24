@@ -355,6 +355,28 @@ def personalized_route():
         else:
             if not ROUTE_MIN_HOURS <= hours <= ROUTE_MAX_HOURS:
                 errors.append({"field": "hours", "message": "只能在 1—8 小时之间"})
+    excluded_ids: list[int] = []
+    raw_excluded = data.get("exclude_spot_ids") or []
+    if not isinstance(raw_excluded, list):
+        errors.append({"field": "exclude_spot_ids", "message": "必须是点位 id 数组"})
+    else:
+        for item in raw_excluded:
+            if isinstance(item, bool):
+                errors.append({"field": "exclude_spot_ids", "message": "点位 id 必须是正整数"})
+                break
+            try:
+                number = int(item)
+            except (TypeError, ValueError):
+                errors.append({"field": "exclude_spot_ids", "message": "点位 id 必须是正整数"})
+                break
+            if number <= 0 or number in excluded_ids:
+                if number <= 0:
+                    errors.append({"field": "exclude_spot_ids", "message": "点位 id 必须是正整数"})
+                    break
+                continue
+            excluded_ids.append(number)
+        if len(excluded_ids) > 50:
+            errors.append({"field": "exclude_spot_ids", "message": "最多排除 50 个点位"})
     if errors:
         raise BizError(400, "参数错误", errors=errors)
     if not ai.configured():
@@ -365,6 +387,10 @@ def personalized_route():
     spots, _total = spot_repo.list_published(1, 100)
     if len(spots) < ai.ROUTE_MIN_STOPS:
         raise BizError(503, "当前可用的研学点位不足，暂时不能规划路线")
+    if excluded_ids:
+        spots = [spot for spot in spots if int(spot["id"]) not in excluded_ids]
+        if len(spots) < ai.ROUTE_MIN_STOPS:
+            raise BizError(400, "已避开已点亮站点后，未打卡点位不足 2 个；可以换条路线或查看通关证书")
     try:
         plan = ai.generate_route_plan(interest, hours, spots)
     except Exception as exc:  # 上游/格式异常统一转 502
@@ -395,6 +421,8 @@ def personalized_route():
             "stops": stops,
             "provider": ai.PROVIDER_NAME,
             "model": ai.model_name(),
+            "replanned": bool(excluded_ids),
+            "excluded_count": len(excluded_ids),
         }
     )
 

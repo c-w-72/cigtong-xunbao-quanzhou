@@ -10,7 +10,20 @@
     <view class="hero">
       <text class="hero__eyebrow">AI · 个性化研学路线</text>
       <text class="hero__title">告诉我兴趣和时间，AI 帮你排一条顺路的泉州研学线</text>
-      <text class="hero__sub">从当前上架的 16 个点位中挑选并排序，每一站都给出推荐理由和建议停留时间。</text>
+      <text class="hero__sub">从当前上架的 16 个点位中挑选并排序；已打卡后会自动避开点亮站点，按剩余时间重排下一段路线。</text>
+    </view>
+
+    <view v-if="doneSpots.length" class="replan">
+      <text class="replan__eyebrow">🔁 动态重排 · 已点亮 {{ doneSpots.length }} 站</text>
+      <text class="replan__title">我们看到了你的真实盖章进度，下一段路线会避开已去过的小组站点</text>
+      <view class="replan__spots">
+        <text v-for="spot in doneSpots.slice(0, 8)" :key="spot.spot_id" class="done-chip">✓ {{ spot.spot_name }}</text>
+        <text v-if="doneSpots.length > 8" class="done-chip">+{{ doneSpots.length - 8 }}</text>
+      </view>
+      <view class="replan__toggle" @click="excludeDone = !excludeDone">
+        <text>{{ excludeDone ? '☑' : '☐' }} 生成下一段时避开我已打卡的点位</text>
+      </view>
+      <text v-if="excludeDone && doneSpots.length >= 15" class="replan__hint">几乎已点亮全部点位，若未打卡点位不足 2 个请取消勾选后再规划。</text>
     </view>
 
     <view class="panel">
@@ -45,7 +58,7 @@
       </view>
 
       <button class="submit" :disabled="loading || !interest.trim()" @click="generate">
-        {{ loading ? 'AI 正在挑点位、排顺序…' : '✨ 生成我的专属路线' }}
+        {{ loading ? 'AI 正在挑点位、排顺序…' : (replanningActive ? '🔁 重排我的下一段路线' : '✨ 生成我的专属路线') }}
       </button>
       <text v-if="errorText" class="error">{{ errorText }}</text>
     </view>
@@ -59,6 +72,7 @@
           <text>{{ result.stops.length }} 站</text>
           <text>建议停留约 {{ result.total_stay_minutes }} 分钟</text>
           <text>可支配 {{ result.hours }} 小时</text>
+          <text v-if="result.replanned">已避开 {{ result.excluded_count }} 个已点亮站点</text>
         </view>
       </view>
 
@@ -90,9 +104,9 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
-import { onUnload } from '@dcloudio/uni-app'
-import { generateRoutePlan } from '../../api/index.js'
+import { computed, ref } from 'vue'
+import { onShow, onUnload } from '@dcloudio/uni-app'
+import { fetchMyCheckins, generateRoutePlan } from '../../api/index.js'
 
 const PRESETS = ['古桥与海丝', '拍照好看', '寺庙与信仰', '古城慢走', '石刻与历史', '亲子轻松游']
 const HOURS = [1, 2, 3, 4, 6, 8]
@@ -101,7 +115,26 @@ const hours = ref(2)
 const loading = ref(false)
 const errorText = ref('')
 const result = ref(null)
+const doneSpots = ref([])
+const excludeDone = ref(true)
 let reqSeq = 0
+
+const replanningActive = computed(() => excludeDone.value && doneSpots.value.length > 0)
+
+async function loadProgress() {
+  try {
+    const data = await fetchMyCheckins({ page: 1, page_size: 100 }, { showError: false })
+    const unique = new Map()
+    for (const item of data.list || []) {
+      if (!unique.has(item.spot_id)) {
+        unique.set(item.spot_id, { spot_id: item.spot_id, spot_name: item.spot_name })
+      }
+    }
+    doneSpots.value = Array.from(unique.values())
+  } catch {
+    // 离线或未出行时不阻塞路线规划
+  }
+}
 
 function pickPreset(text) {
   if (loading.value) return
@@ -119,7 +152,11 @@ async function generate() {
   loading.value = true
   errorText.value = ''
   try {
-    const data = await generateRoutePlan({ interest: text, hours: hours.value }, { showError: false })
+    const payload = { interest: text, hours: hours.value }
+    if (excludeDone.value && doneSpots.value.length) {
+      payload.exclude_spot_ids = doneSpots.value.map((spot) => spot.spot_id)
+    }
+    const data = await generateRoutePlan(payload, { showError: false })
     if (seq !== reqSeq) return
     result.value = data
   } catch (error) {
@@ -144,6 +181,10 @@ function openMap() {
   }
   uni.showToast({ title: '请在 H5 中打开研学地图', icon: 'none' })
 }
+
+onShow(() => {
+  loadProgress()
+})
 
 onUnload(() => {
   reqSeq += 1
@@ -378,6 +419,55 @@ onUnload(() => {
   display: block;
   margin-top: 10px;
   color: #9ca3af;
+  font-size: 11px;
+  line-height: 1.6;
+}
+.replan {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #fff7e6, #f3faf4);
+  border: 1px solid #eadcba;
+}
+.replan__eyebrow {
+  display: block;
+  color: #a66a1f;
+  font-size: 12px;
+  font-weight: 700;
+}
+.replan__title {
+  display: block;
+  margin-top: 4px;
+  color: #4d3a23;
+  font-size: 13px;
+  line-height: 1.65;
+}
+.replan__spots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.done-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #e8f4ec;
+  border: 1px solid #bfdcc8;
+  color: #236446;
+  font-size: 11px;
+}
+.replan__toggle {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px dashed #e4d6b8;
+  color: #0b3c5d;
+  font-size: 13px;
+  font-weight: 700;
+}
+.replan__hint {
+  display: block;
+  margin-top: 6px;
+  color: #a16207;
   font-size: 11px;
   line-height: 1.6;
 }

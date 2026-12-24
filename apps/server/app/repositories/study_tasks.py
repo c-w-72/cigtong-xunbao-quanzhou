@@ -83,6 +83,22 @@ def code_exists(code: str) -> bool:
     return bool(fetch_value("SELECT 1 FROM study_task WHERE join_code = %s", (code,)))
 
 
+def update_fields(
+    task_id: int,
+    *,
+    title: str,
+    group_name: str,
+    spot_ids: list[int],
+    deadline: str | None,
+) -> int:
+    """编辑任务标题/小组/路线/截止时间（v1.6，含延期）；邀请码、成员关系和状态保持不变。"""
+    return execute(
+        "UPDATE study_task SET title = %s, group_name = %s, spot_ids = %s, deadline = %s "
+        "WHERE id = %s",
+        (title, group_name, ",".join(str(i) for i in spot_ids), deadline, task_id),
+    )
+
+
 def get_by_id(task_id: int) -> dict | None:
     """按主键取任务；不存在返回 None。"""
     row = fetch_one(f"{TASK_SELECT} WHERE t.id = %s", (task_id,))

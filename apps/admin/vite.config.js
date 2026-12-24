@@ -21,7 +21,8 @@ export default defineConfig({
     port: 5173,
     // 接口、后端静态资源、上传文件同源转发，页面里可以继续用相对路径
     proxy: {
-      '/api': { target: 'http://127.0.0.1:5000', changeOrigin: true },
+      // 保留浏览器 Host，让后端的分享链接使用当前访问域名（如 localhost:5173），经同源代理即可打开
+      '/api': { target: 'http://127.0.0.1:5000', changeOrigin: false },
       '/static': { target: 'http://127.0.0.1:5000', changeOrigin: true },
       '/uploads': { target: 'http://127.0.0.1:5000', changeOrigin: true }
     }

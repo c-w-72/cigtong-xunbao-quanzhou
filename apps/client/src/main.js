@@ -17,6 +17,19 @@ import './styles/global.css'
  * @returns {{ app: import('vue').App }} 交给 uni-app 运行时挂载的应用实例
  */
 export function createApp() {
+  // 生产 H5 注册 PWA Service Worker：缓存应用外壳与同源静态资源，离线仍可打开应用（开发模式不注册）
+  if (
+    typeof window !== 'undefined' &&
+    'serviceWorker' in navigator &&
+    import.meta.env &&
+    import.meta.env.PROD
+  ) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js').catch(() => {
+        // 不支持或被浏览器策略禁用时静默降级，离线研学包（localStorage）仍可用
+      })
+    })
+  }
   const app = createSSRApp(App)
   return { app }
 }

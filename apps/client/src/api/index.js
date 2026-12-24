@@ -99,3 +99,15 @@ export function joinStudyTask(code, options = {}) {
 export function fetchMyTasks(options = {}) {
   return get('/tasks/mine', null, options)
 }
+
+// ---------- 研学成果报告与公开分享（v1.6） ----------
+
+/** 生成个人 AI 研学成长报告；quiz 传本地小测摘要（attempts/bestCorrect/bestTotal/totalCorrect）。 */
+export function generatePersonalReport(quiz, options = {}) {
+  return post('/reports/personal', quiz ? { quiz } : {}, options)
+}
+
+/** 生成个人报告公开只读分享链接（可附带已生成的 report 避免重复调用 AI）。 */
+export function sharePersonalReport(payload = {}, options = {}) {
+  return post('/reports/personal/share', payload, options)
+}

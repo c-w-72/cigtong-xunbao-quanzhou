@@ -61,5 +61,11 @@ export const API = {
   tasksMine: '/tasks/mine',
   adminTasks: '/admin/tasks',
   adminTaskDetail: (id) => `/admin/tasks/${id}`,
-  adminTaskStatus: (id) => `/admin/tasks/${id}/status`
+  adminTaskStatus: (id) => `/admin/tasks/${id}/status`,
+  adminTaskAnalytics: '/admin/tasks/analytics',
+  adminTaskReport: (id) => `/admin/tasks/${id}/report`,
+  adminTaskShare: (id) => `/admin/tasks/${id}/share`,
+  reportsPersonal: '/reports/personal',
+  reportsPersonalShare: '/reports/personal/share',
+  sharePage: (token) => `/share/${token}`
 }

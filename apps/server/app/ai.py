@@ -53,6 +53,7 @@ ROUTE_MAX_INTEREST_LEN = 120
 # AI 拍照识景：从 16 个上架点位中匹配；不确定时明确 matched=false
 VISION_MAX_TOKENS = 600
 VISION_MIN_CONFIDENCE = 0.55
+REPORT_MAX_TOKENS = 1100
 
 SYSTEM_PROMPT = """你是「刺桐寻宝」研学项目的 AI 小导游，面向中学生讲解泉州世界遗产。
 规则：
@@ -553,6 +554,73 @@ def generate_vision_result(image_data_url: str, spots: list[dict]) -> dict:
         except Exception as exc:  # noqa: BLE001 - 上游/格式异常重试一次
             last_exc = exc
     raise RuntimeError(f"vision recognition failed: {sanitize_error(last_exc) if last_exc else 'unknown'}")
+
+
+REPORT_SYSTEM_PROMPT = """你是「刺桐寻宝」泉州世遗研学项目的成长报告老师，面向中学生和带队教师。
+请只依据用户消息里的“统计事实”撰写研学报告，不得编造未给出的点位、次数、时间、成绩或人物。
+要求：
+1. 语言温暖、具体、面向中学生；先肯定真实进展，再给可执行的下一步建议。
+2. 不提供订票、订餐、订房、包车等交易或行程代办，不推荐具体商户；不编造实时天气/票价/开放时间。
+3. summary 为 120—240 字的报告正文；highlights 2—4 条（每条≤50字）；suggestions 2—4 条（每条≤60字）。
+4. 只输出一个 JSON 对象，不要 markdown 代码块或任何解释文字。格式：
+{"title":"报告标题","summary":"……","highlights":["……"],"suggestions":["……"]}"""
+
+
+def build_report_messages(kind: str, facts: dict) -> list[dict]:
+    """拼研学报告 messages：统计事实放 user，kind 决定小组/个人视角。"""
+    kind_label = "小组研学报告" if kind == "group" else "个人研学成长报告"
+    user = (
+        f"报告类型：{kind_label}\n统计事实（JSON）：\n"
+        + json.dumps(facts, ensure_ascii=False, indent=2)
+        + "\n请根据以上事实生成报告，并严格返回约定的 JSON。"
+    )
+    return [
+        {"role": "system", "content": REPORT_SYSTEM_PROMPT},
+        {"role": "user", "content": user},
+    ]
+
+
+def parse_report(raw: str) -> dict:
+    """校验模型返回的报告结构；不合法直接判失败，由 API 层回退规则模板。"""
+    data = _extract_json_object(raw)
+    if not isinstance(data, dict):
+        raise ValueError("报告结果必须是 JSON 对象")
+    title = str(data.get("title") or "").strip()
+    summary = str(data.get("summary") or "").strip()
+    if not title or not summary:
+        raise ValueError("title/summary 不能为空")
+
+    def _texts(key: str, minimum: int) -> list[str]:
+        raw_items = data.get(key)
+        if not isinstance(raw_items, list):
+            raise ValueError(f"{key} 必须是数组")
+        result = [str(item).strip() for item in raw_items if str(item or "").strip()]
+        if len(result) < minimum:
+            raise ValueError(f"{key} 至少 {minimum} 条")
+        return result[:4]
+
+    highlights = _texts("highlights", 2)
+    suggestions = _texts("suggestions", 2)
+    return {
+        "title": title[:80],
+        "summary": summary[:600],
+        "highlights": [item[:90] for item in highlights],
+        "suggestions": [item[:100] for item in suggestions],
+    }
+
+
+def generate_report(kind: str, facts: dict) -> dict:
+    """研学报告入口：AI 调用并校验，失败重试一次；异常由 API 层回退规则模板。"""
+    messages = build_report_messages(kind, facts)
+    last_exc: Exception | None = None
+    for _ in range(2):
+        try:
+            return parse_report(complete_upstream(messages, max_tokens=REPORT_MAX_TOKENS))
+        except Exception as exc:  # noqa: BLE001 - 上游/格式异常都重试一次
+            last_exc = exc
+    raise RuntimeError(
+        f"report generation failed: {sanitize_error(last_exc) if last_exc else 'unknown'}"
+    )
 
 
 def detect_boundary(answer: str) -> list[str]:

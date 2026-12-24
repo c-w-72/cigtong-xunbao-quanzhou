@@ -17,6 +17,7 @@ from .checkins import checkins_bp
 from .favorites import favorites_bp
 from .me import me_bp
 from .public import public_bp
+from .reports import reports_bp
 from .spots import spots_bp
 from .tasks import study_tasks_bp
 from .voice import voice_bp
@@ -38,4 +39,5 @@ BLUEPRINTS = [
     admin_ai_logs_bp,
     voice_bp,
     study_tasks_bp,
+    reports_bp,
 ]

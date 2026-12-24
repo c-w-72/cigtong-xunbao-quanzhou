@@ -193,9 +193,29 @@ export function createTask(data) {
   return request.post(API.adminTasks, data)
 }
 
+/** 编辑任务/延期：payload 同 createTask；邀请码、状态和成员保持不变。 */
+export function updateTask(id, data) {
+  return request.put(API.adminTaskDetail(id), data)
+}
+
 /** 任务详情：每个点位完成人与成员进度。 */
 export function fetchTask(id) {
   return request.get(API.adminTaskDetail(id))
+}
+
+/** 班级概览 + 小组排行榜 + 各站点完成率。 */
+export function fetchTaskAnalytics() {
+  return request.get(API.adminTaskAnalytics)
+}
+
+/** 生成小组 AI 研学报告（AI 不可用时后端自动回退规则模板）。 */
+export function generateTaskReport(id) {
+  return request.post(API.adminTaskReport(id))
+}
+
+/** 生成/刷新小组报告的公开只读分享快照，返回 { token, url, report, ... }。 */
+export function shareTaskReport(id, report) {
+  return request.post(API.adminTaskShare(id), report ? { report } : {})
 }
 
 /** 结束/恢复任务（0 已结束，1 进行中）。 */

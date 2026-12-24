@@ -30,6 +30,13 @@
           <text class="session-bar__btn" @click="openHistory">🕘 历史会话</text>
         </view>
       </view>
+      <view class="guide-bar" :class="{ 'guide-bar--on': voiceGuide }">
+        <view class="guide-bar__body">
+          <text class="guide-bar__title">🎙 AI 语音导游模式</text>
+          <text class="guide-bar__sub">{{ voiceGuide ? '已开启：点「说话」录音 → 识别后自动发送 → 回答完成自动朗读；再点右侧按钮退出' : '开启后免打字：语音识别完自动发送，AI 回答完成自动朗读，适合边走边问' }}</text>
+        </view>
+        <view class="guide-bar__btn" @click="toggleVoiceGuide">{{ voiceGuide ? '已开启' : '开启' }}</view>
+      </view>
     </view>
 
     <view class="messages">
@@ -68,7 +75,7 @@
         :class="{ 'is-recording': recording }"
         :disabled="streaming || transcribing"
         @click="toggleMic"
-      >{{ transcribing ? '识别中' : recording ? '结束' : '语音' }}</button>
+      >{{ transcribing ? '识别中' : recording ? '结束' : (voiceGuide ? '说话' : '语音') }}</button>
       <button v-if="!streaming" class="composer__btn" :disabled="recording || transcribing" @click="send">发送</button>
       <button v-else class="composer__btn composer__btn--stop" @click="stop">停止</button>
     </view>
@@ -125,6 +132,9 @@ const historyOpen = ref(false)
 const historyLoading = ref(false)
 const historyError = ref('')
 const conversations = ref([])
+const VOICE_GUIDE_KEY = 'haisi_voice_guide_v1'
+const voiceGuide = ref(false)
+let stoppedByUser = false
 
 const turnCount = computed(() => messages.value.filter((item) => item.role === 'user').length)
 
@@ -161,6 +171,28 @@ async function loadConversations() {
 function openHistory() {
   historyOpen.value = true
   loadConversations()
+}
+
+function toggleVoiceGuide() {
+  if (recording.value || transcribing.value) {
+    uni.showToast({ title: '请先结束当前语音输入', icon: 'none' })
+    return
+  }
+  voiceGuide.value = !voiceGuide.value
+  try {
+    localStorage.setItem(VOICE_GUIDE_KEY, voiceGuide.value ? '1' : '0')
+  } catch {
+    // 本地存储不可用时仅本次会话生效
+  }
+  if (voiceGuide.value) {
+    voiceHint.value = '语音导游已开启：点「说话」开始录音，识别后自动发送并朗读回答'
+    uni.showToast({ title: 'AI 语音导游模式已开启', icon: 'none' })
+  } else {
+    stopSpeaking()
+    speakingKey.value = ''
+    voiceHint.value = '已关闭语音导游模式，可继续文字或语音提问'
+    uni.showToast({ title: 'AI 语音导游模式已关闭', icon: 'none' })
+  }
 }
 
 function newConversation() {
@@ -249,6 +281,8 @@ function clearRecordTimer() {
 async function startRecording() {
   if (recording.value || transcribing.value || streaming.value) return
   voiceHint.value = ''
+  stopSpeaking()
+  speakingKey.value = ''
   try {
     recorder = await createPcmRecorder()
   } catch (error) {
@@ -288,11 +322,15 @@ async function finishRecording() {
   }
   transcribing.value = true
   voiceHint.value = '正在识别语音…'
+  let recognized = ''
   try {
     const text = await transcribePcm(pcm)
     if (text) {
       question.value = text
-      voiceHint.value = '识别完成，可修改后点「发送」'
+      recognized = text
+      voiceHint.value = voiceGuide.value
+        ? '识别完成，正在自动发送给 AI 小导游…'
+        : '识别完成，可修改后点「发送」'
     } else {
       voiceHint.value = '没有听清，请再说一次'
     }
@@ -301,6 +339,9 @@ async function finishRecording() {
     uni.showToast({ title: String(voiceHint.value).slice(0, 40), icon: 'none' })
   } finally {
     transcribing.value = false
+  }
+  if (recognized && voiceGuide.value) {
+    await send()
   }
 }
 
@@ -426,6 +467,9 @@ async function send() {
   const text = question.value.trim()
   if (!text || streaming.value || recording.value || transcribing.value) return
 
+  stopSpeaking()
+  speakingKey.value = ''
+  stoppedByUser = false
   messages.value.push({ role: 'user', content: text })
   const assistant = reactive({
     role: 'assistant',
@@ -461,9 +505,17 @@ async function send() {
     controller = null
     requestTask = null
   }
+  if (voiceGuide.value && !stoppedByUser && !assistant.error && assistant.content) {
+    const index = messages.value.indexOf(assistant)
+    if (index >= 0) {
+      voiceHint.value = 'AI 回答完成，正在为你自动朗读…'
+      readMessage(assistant, index)
+    }
+  }
 }
 
 function stop() {
+  stoppedByUser = true
   if (controller) controller.abort()
   if (requestTask) requestTask.abort()
   streaming.value = false
@@ -474,6 +526,11 @@ function stop() {
 
 onLoad((query) => {
   spotId.value = Number(query?.spot_id || 0)
+  try {
+    voiceGuide.value = localStorage.getItem(VOICE_GUIDE_KEY) === '1'
+  } catch {
+    voiceGuide.value = false
+  }
   loadWelcome()
 })
 
@@ -833,5 +890,56 @@ onHide(() => {
 .history-item__meta {
   color: #9ca3af;
   font-size: 11px;
+}
+.guide-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: #f7f3ea;
+  border: 1px solid #e9e1d1;
+}
+.guide-bar--on {
+  background: linear-gradient(135deg, #0b3c5d, #1f7a6e);
+  border-color: #1f7a6e;
+}
+.guide-bar__body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.guide-bar__title {
+  color: #0b3c5d;
+  font-size: 13px;
+  font-weight: 700;
+}
+.guide-bar__sub {
+  color: #7c8791;
+  font-size: 11px;
+  line-height: 1.55;
+}
+.guide-bar--on .guide-bar__title {
+  color: #f8dc9d;
+}
+.guide-bar--on .guide-bar__sub {
+  color: #d6e9e3;
+}
+.guide-bar__btn {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #0b3c5d;
+  color: #f7f3ea;
+  font-size: 12px;
+  font-weight: 700;
+}
+.guide-bar--on .guide-bar__btn {
+  background: #f8dc9d;
+  color: #3c2b12;
 }
 </style>

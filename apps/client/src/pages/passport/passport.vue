@@ -75,6 +75,14 @@
       <view class="cert-card__btn" @click="openCertificate">生成证书</view>
     </view>
 
+    <view class="cert-card" style="margin-top: 12px">
+      <view class="cert-card__body">
+        <text class="cert-card__title">🏅 研学勋章 · 成长报告</text>
+        <text class="cert-card__sub">解锁泉州研学勋章墙，生成足迹成就海报、AI 个人成长报告与公开分享页。</text>
+      </view>
+      <view class="cert-card__btn" @click="openAchievements">去看看</view>
+    </view>
+
     <view class="footer">
       <text class="footer__text">带着护照走完三条路线，就是一份属于你的泉州世遗研学记录。</text>
     </view>
@@ -373,6 +381,10 @@ function drawCertificate() {
   ctx.fillText('踏 遍 世 遗 · 读 懂 泉 州', W / 2, H - 50)
 
   return canvas.toDataURL('image/png')
+}
+
+function openAchievements() {
+  uni.navigateTo({ url: '/pages/achievements/achievements' })
 }
 
 function openCertificate() {

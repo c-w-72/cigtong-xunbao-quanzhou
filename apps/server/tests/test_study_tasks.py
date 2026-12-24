@@ -279,3 +279,65 @@ def test_join_code_collision_retries_and_batch_spot_lookup(task_workspace, monke
         got = spot_repo.get_many([pub, empty, pub, 999999999])
         assert set(got) == {pub, empty}
         assert got[pub]["id"] == pub and got[empty]["id"] == empty
+
+
+def test_task_edit_reminder_and_analytics(client, task_workspace, admin_headers):
+    """v1.6：任务编辑/延期保留邀请码与成员；成员未打卡清单；排行榜与站点完成率聚合。"""
+    task = task_workspace["create"]()
+    pub = task_workspace["sample_spots"]["published"]
+    empty = task_workspace["sample_spots"]["empty"]
+    assert (
+        client.post("/api/tasks/join", json={"code": task["join_code"]}, headers=_h(DEVICE_A)).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/api/checkins", json={"spot_id": pub["id"], "lat": 24.9, "lng": 118.6}, headers=_h(DEVICE_A)
+        ).status_code
+        == 200
+    )
+    detail = client.get(f"/api/admin/tasks/{task['id']}", headers=admin_headers).get_json()["data"]
+    member = detail["members"][0]
+    assert member["done_spot_ids"] == [pub["id"]]
+    assert member["undone_spot_ids"] == [empty["id"]]
+    assert member["last_checkin_time"]
+
+    # 编辑/延期：标题/小组/路线/截止时间可改，邀请码、状态、成员关系不变
+    updated = client.put(
+        f"/api/admin/tasks/{task['id']}",
+        json={
+            "title": "__TEST__任务-已延期",
+            "group_name": "延期后的第 2 组",
+            "spot_ids": [pub["id"], empty["id"]],
+            "deadline": "2099-12-31 23:59:59",
+        },
+        headers=admin_headers,
+    )
+    assert updated.status_code == 200
+    data = updated.get_json()["data"]
+    assert data["title"] == "__TEST__任务-已延期"
+    assert data["group_name"] == "延期后的第 2 组"
+    assert data["join_code"] == task["join_code"]
+    assert data["members_count"] == 1 and data["completed_spots"] == 1
+    assert data["deadline"].startswith("2099-12-31")
+    assert (
+        client.post("/api/tasks/join", json={"code": task["join_code"]}, headers=_h(DEVICE_B)).status_code
+        == 200
+    )
+    bad_update = client.put(
+        f"/api/admin/tasks/{task['id']}",
+        json={"title": "", "group_name": "g", "spot_ids": [pub["id"]], "deadline": "bad"},
+        headers=admin_headers,
+    )
+    assert bad_update.status_code == 400
+    assert client.put("/api/admin/tasks/999999999", json={"title": "x"}, headers=admin_headers).status_code == 404
+
+    analytics = client.get("/api/admin/tasks/analytics", headers=admin_headers).get_json()["data"]
+    assert analytics["overview"]["total_tasks"] >= 1
+    row = next(item for item in analytics["leaderboard"] if item["id"] == task["id"])
+    assert row["progress_percent"] == 50 and row["completed_spots"] == 1
+    assert row["members_count"] == 2 and row["active_members"] == 1
+    spot_pub = next(item for item in analytics["spot_stats"] if item["spot_id"] == pub["id"])
+    assert spot_pub["assigned_tasks"] >= 1 and spot_pub["completed_tasks"] >= 1
+    assert 0 <= spot_pub["completion_rate"] <= 100
+    assert client.get("/api/admin/tasks/analytics").status_code == 401
