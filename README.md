@@ -4,7 +4,7 @@
 
 > **本项目已实现（软件2501班 第 4 组）**：在脚手架之上完成了 36 条必做接口 + 教师工作台/语音/AI 小测/多轮/路线/识景，以及 v1.5 小组任务等 **共 51 条接口**；
 > 教师端 **7 页**（工作台 + 6 张业务页，含新增「小组任务」）与学生端 **9 个业务页** + AR 独立页 + 研学电子地图页；**9 张表**（7 张核心表 + 迁移 0002 的 2 张任务表）；
-> 上传四道关、GPS 盖章、CSV 导出、AI 小导游 SSE、讯飞 TTS/ASR、AR 实景与地理导航；**pytest 93 passed**。
+> 上传四道关、GPS 盖章、CSV 导出、AI 小导游 SSE、讯飞 TTS/ASR、AR 实景与地理导航；**pytest 94 passed**。
 > 主题为「刺桐寻宝 · 泉州世遗研学」。
 > - 云端仓库：https://github.com/c-w-72/cigtong-xunbao-quanzhou （分支 `main`，标签 `v0.1`—`v0.5`、`v1.0`）
 > - 本机启动顺序：见 `LOCAL_SETUP.md`
@@ -33,6 +33,7 @@
 >   8. 迁移 `0002_study_tasks.sql`：新增 `study_task`、`study_task_member` 两表；进度由「成员 × checkin」实时派生，不落冗余表。
 > - **v1.5 权威补丁说明与验收记录**：[`docs/10-v1.5增强说明与验收记录.md`](docs/10-v1.5增强说明与验收记录.md)（含 11 条新接口、实机/真实 AI 验收数据与 15 张新截图说明）。原 `06—09` 文档正文为 v1.4 基线，其中接口/测试/页面/表数量以该 v1.5 文档为准。
 > - **项目详细设计说明书（单模块 · 含 UML）**：[`docs/11-详细设计说明书-小组研学任务与学情看板.md`](docs/11-详细设计说明书-小组研学任务与学情看板.md)；Word/PDF 在 `docs/附件/刺桐寻宝泉州_详细设计说明书_小组研学任务与学情看板.docx` / `.pdf`（10 张 UML/E-R 图：用例图、类图、组件图、部署图、活动图、状态机图、3 张顺序图与 E-R 图；UML 源码见 `docs/详细设计/UML/`）。
+> - **v1.5.1 质量优化（2026-12-24）**：学情投影点位批量 `IN` 查询、`checkin` 聚合提前按路线点位过滤（列表最多 5 条 / 详情最多 4 条 SELECT，无 N+1）；邀请码并发撞码捕获唯一键冲突自动换码重试（最多 5 次，仍失败返回 503）；管理端列表/学生任务页增加请求序号防竞态、写操作异常处理；pytest **94 passed**（新增撞码重试与点位批量查询测试）。详见 `docs/10-v1.5增强说明与验收记录.md` 第七节。
 
 ## 0. 环境安装
 
@@ -104,7 +105,7 @@ uv run python labs/run.py          # 查看清单
 uv run python labs/run.py 02       # 运行单个实验（01—12）
 uv run python labs/run.py --all    # 一次性跑完所有命令行实验
 
-# 跑单测（v1.5 共 93 passed）、代码规范与两端生产构建
+# 跑单测（v1.5.1 共 94 passed）、代码规范与两端生产构建
 uv run pytest -q
 uv run ruff check apps/server/app apps/server/scripts apps/server/tests labs
 npm run build

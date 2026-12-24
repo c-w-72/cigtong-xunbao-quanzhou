@@ -20,6 +20,7 @@
         maxlength="6"
         placeholder="输入 6 位邀请码，例如 AB3K9P"
         :disabled="joining"
+        @input="joinError = ''"
         @confirm="join"
       />
       <button class="join__btn" :disabled="joining || code.trim().length !== 6" @click="join">
@@ -109,14 +110,20 @@ function badgeClass(task) {
   return 'task__badge--active'
 }
 
+// 递增请求序号：onShow、重试、加入成功后刷新可能并发，只让最新一次响应落地
+let loadSeq = 0
+
 async function load() {
+  const seq = ++loadSeq
   state.value = 'loading'
   loadError.value = ''
   try {
     const data = await fetchMyTasks({ showError: false })
+    if (seq !== loadSeq) return
     tasks.value = data.list || []
     state.value = 'ready'
   } catch (error) {
+    if (seq !== loadSeq) return
     state.value = 'error'
     loadError.value = error?.message || '小组任务加载失败'
   }

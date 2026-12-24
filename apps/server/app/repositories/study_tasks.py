@@ -181,9 +181,18 @@ def members_for_tasks(task_ids: list[int] | None = None) -> list[dict]:
     ]
 
 
-def checkin_pairs(user_ids: list[int] | None = None) -> list[dict]:
-    """按 (user_id, spot_id) 汇总每个成员在每个点位的最新盖章时间；用于派生进度。"""
+def checkin_pairs(
+    user_ids: list[int] | None = None, spot_ids: list[int] | None = None
+) -> list[dict]:
+    """按 (user_id, spot_id) 汇总每个成员在每个点位的最新盖章时间；用于派生进度。
+
+    可选 spot_ids 只保留任务路线涉及的点位，避免把成员在其他点位的盖章也查回来
+    （_compose 本就只按任务点位匹配，提前过滤不改变任何学情口径，只减少扫描/传输）；
+    两个过滤条件都走既有 idx_user_time 前缀。
+    """
     if user_ids is not None and not user_ids:
+        return []
+    if spot_ids is not None and not spot_ids:
         return []
     sql = (
         "SELECT user_id, spot_id, MAX(checkin_time) AS last_time FROM checkin "
@@ -193,6 +202,11 @@ def checkin_pairs(user_ids: list[int] | None = None) -> list[dict]:
         placeholders = ",".join(["%s"] * len(user_ids))
         sql += f"WHERE user_id IN ({placeholders}) "
         params.extend(user_ids)
+    if spot_ids is not None:
+        unique_spot_ids = list(dict.fromkeys(int(spot_id) for spot_id in spot_ids))
+        placeholders = ",".join(["%s"] * len(unique_spot_ids))
+        sql += ("AND " if params else "WHERE ") + f"spot_id IN ({placeholders}) "
+        params.extend(unique_spot_ids)
     sql += "GROUP BY user_id, spot_id"
     rows = fetch_all(sql, params)
     return [

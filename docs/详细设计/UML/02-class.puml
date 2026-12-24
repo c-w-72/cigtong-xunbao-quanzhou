@@ -48,7 +48,7 @@ package "数据访问层（repositories）" {
     + list_for_user(user_id) : StudyTask[]
     + add_member(task_id, user_id) : int
     + members_for_tasks(task_ids) : Member[]
-    + checkin_pairs(user_ids) : Pair[]
+    + checkin_pairs(user_ids, spot_ids) : Pair[]
     + set_status(task_id, status) : int
     + delete_task(task_id) : int
   }
@@ -103,7 +103,7 @@ Repo ..> StudyTask : 读写
 Repo ..> Member : INSERT IGNORE / JOIN
 Repo ..> User : JOIN 读取昵称、状态
 Repo ..> Checkin : 只读聚合 MAX(checkin_time)
-Repo ..> Spot : 校验存在 / 读取展示字段
+Repo ..> Spot : 校验存在 / get_many 批量读取
 StudyTask "1" *-- "0..*" Member : 包含\nFK CASCADE
 User "1" *-- "0..*" Member : 加入\nFK RESTRICT
 User "1" -- "0..*" Checkin : 产生

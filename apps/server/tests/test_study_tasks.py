@@ -10,7 +10,10 @@ from __future__ import annotations
 from uuid import uuid4
 
 import pytest
+from app.api import tasks as tasks_api
 from app.db import execute, fetch_one
+from app.repositories import spots as spot_repo
+from pymysql.err import IntegrityError
 
 DEVICE_A = "55555555-5555-4555-8555-555555555551"
 DEVICE_B = "55555555-5555-4555-8555-555555555552"
@@ -251,3 +254,28 @@ def test_closed_and_overdue_tasks_block_join(client, task_workspace, admin_heade
         client.post("/api/tasks/join", json={"code": open_task["join_code"]}, headers=_h(DEVICE_A)).status_code
         == 200
     )
+
+
+def test_join_code_collision_retries_and_batch_spot_lookup(task_workspace, monkeypatch, app):
+    """邀请码唯一键撞码时自动换码重试；点位批量查询去重并忽略不存在的 id。"""
+    real_create = tasks_api.task_repo.create
+    calls = {"count": 0}
+
+    def flaky_create(**kwargs):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise IntegrityError(1062, "Duplicate entry 'AAAAAA' for key 'study_task.uk_join_code'")
+        return real_create(**kwargs)
+
+    monkeypatch.setattr(tasks_api.task_repo, "create", flaky_create)
+    task = task_workspace["create"]()
+    assert calls["count"] == 2
+    assert len(task["join_code"]) == 6
+    assert task["id"] > 0
+
+    with app.app_context():
+        pub = task_workspace["sample_spots"]["published"]["id"]
+        empty = task_workspace["sample_spots"]["empty"]["id"]
+        got = spot_repo.get_many([pub, empty, pub, 999999999])
+        assert set(got) == {pub, empty}
+        assert got[pub]["id"] == pub and got[empty]["id"] == empty

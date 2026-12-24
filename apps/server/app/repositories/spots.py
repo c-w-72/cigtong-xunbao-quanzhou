@@ -219,6 +219,24 @@ def get_any(spot_id: int) -> dict | None:
     return _spot_row(row, detail=True) if row else None
 
 
+def get_many(spot_ids: list[int]) -> dict[int, dict]:
+    """按 id 批量取景点（无视上下架），返回 {id: spot}；缺失的 id 不出现在结果中。
+
+    供学情投影 ``_compose`` 一次取齐当前页所有任务涉及的点位，替代逐点位查询；
+    不存在的 id 由调用方按业务兜底，不在这里抛错。
+    """
+    unique_ids = list(dict.fromkeys(int(spot_id) for spot_id in spot_ids))
+    if not unique_ids:
+        return {}
+    placeholders = ",".join(["%s"] * len(unique_ids))
+    rows = fetch_all(
+        f"SELECT {SPOT_COLUMNS}, status, description, create_time, update_time "
+        f"FROM scenic_spot WHERE id IN ({placeholders})",
+        unique_ids,
+    )
+    return {int(row["id"]): _spot_row(row, detail=True) for row in rows}
+
+
 def name_taken(name: str, exclude_id: int | None = None) -> bool:
     """判断景点名是否已被占用；编辑时用 exclude_id 排除自己，避免改别的字段就撞 409。"""
     if exclude_id is None:

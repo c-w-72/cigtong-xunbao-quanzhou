@@ -211,6 +211,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { createTask, deleteTask, fetchSpots, fetchTask, fetchTasks, patchTaskStatus } from '../../api'
 
 // 与客户端 config/routes.js 的主题路线同名（管理端不能直接 import 学生端源码）
+let reloadSeq = 0
 const presetList = [
   { key: 'bridge', label: '海丝桥梁线', names: ['洛阳桥', '六胜塔', '江口码头', '石湖码头'] },
   { key: 'faith', label: '多元信仰线', names: ['开元寺', '清净寺', '天后宫', '真武庙'] },
@@ -284,6 +285,7 @@ async function loadSpotOptions() {
 
 async function reload(page = query.page) {
   query.page = page
+  const seq = ++reloadSeq
   loading.value = true
   try {
     const data = await fetchTasks({
@@ -292,10 +294,13 @@ async function reload(page = query.page) {
       status: query.status === '' ? undefined : query.status,
       keyword: query.keyword || undefined
     })
+    if (seq !== reloadSeq) return
     rows.value = data.list || []
     total.value = data.total || 0
+  } catch {
+    // 错误提示由 request 拦截器统一展示；保留上一页数据不闪空
   } finally {
-    loading.value = false
+    if (seq === reloadSeq) loading.value = false
   }
 }
 
@@ -348,6 +353,8 @@ async function submitCreate() {
     ElMessage.success({ message: `任务已发布，邀请码 ${created.join_code}（发给学生加入）`, duration: 6500 })
     createVisible.value = false
     await reload(1)
+  } catch {
+    // 失败原因由 request 拦截器提示，保留对话框便于修改后重试
   } finally {
     creating.value = false
   }
@@ -371,6 +378,8 @@ async function openDetail(row) {
   try {
     detail.value = await fetchTask(row.id)
     detailVisible.value = true
+  } catch {
+    // 错误已由拦截器提示
   } finally {
     detailLoading.value = false
   }
@@ -382,6 +391,8 @@ async function refreshDetail() {
   try {
     detail.value = await fetchTask(detail.value.id)
     await reload(query.page)
+  } catch {
+    // 错误已由拦截器提示
   } finally {
     detailLoading.value = false
   }
@@ -396,6 +407,8 @@ async function toggleStatus(row) {
     ElMessage.success(next === 0 ? '任务已结束（学生不能新加入）' : '任务已恢复进行中')
     if (detail.value && detail.value.id === row.id) detail.value = { ...detail.value, ...updated }
     await reload(query.page)
+  } catch {
+    // 错误已由拦截器提示
   } finally {
     busyId.value = ''
   }
@@ -418,14 +431,17 @@ async function removeTask(row) {
     ElMessage.success('任务已删除')
     if (detail.value && detail.value.id === row.id) detailVisible.value = false
     await reload(query.page)
+  } catch {
+    // 错误已由拦截器提示
   } finally {
     busyId.value = ''
   }
 }
 
-onMounted(async () => {
-  await loadSpotOptions()
-  await reload(1)
+onMounted(() => {
+  // 点位选项与任务列表互不依赖：并行加载，看板不必等点位字典
+  loadSpotOptions()
+  reload(1)
 })
 </script>
 

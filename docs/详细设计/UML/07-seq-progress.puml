@@ -1,4 +1,4 @@
-﻿@startuml
+@startuml
 ' 刺桐寻宝 · 泉州世遗研学 v1.5 — 小组研学任务与学情看板：顺序图 3（学情实时派生）
 skinparam backgroundColor #FFFFFF
 skinparam shadowing false
@@ -59,11 +59,18 @@ DB --> Repo : 成员行
 Repo --> API : members[]（device_id 经 mask_device 脱敏）
 deactivate Repo
 
-API -> Repo : checkin_pairs(user_ids)
+API -> Repo : checkin_pairs(user_ids, spot_ids)
 activate Repo
-Repo -> DB : SELECT user_id, spot_id, MAX(checkin_time)\nFROM checkin WHERE user_id IN (…)\nGROUP BY user_id, spot_id
+Repo -> DB : SELECT user_id, spot_id, MAX(checkin_time)\nFROM checkin WHERE user_id IN (…)\nAND spot_id IN (任务路线点位)\nGROUP BY user_id, spot_id
 DB --> Repo : 每个成员在每个点位的最新盖章时间
 Repo --> API : pairs[]
+deactivate Repo
+
+API -> Repo : get_many(all_spot_ids)
+activate Repo
+Repo -> DB : SELECT … FROM scenic_spot\nWHERE id IN (…)
+DB --> Repo : 点位行
+Repo --> API : spots_by_id（缺失 id 由调用方兜底）
 deactivate Repo
 
 API -> API : _compose(tasks, viewer_id, include_members)\n• 按任务 spot_ids 顺序匹配 pairs\n• done = 该站任一成员有记录\n• done_by =「昵称（MM-DD HH:MM）」\n• completed_spots = done 的站数；active_members = 有记录成员数\n• progress_percent = round(完成 / 总站数 × 100)\n• include_members → 每成员自己的 completed_spots

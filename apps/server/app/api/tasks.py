@@ -15,6 +15,7 @@ from datetime import datetime
 from secrets import choice
 
 from flask import Blueprint, request
+from pymysql.err import IntegrityError
 
 from ..auth import admin_required, current_admin, current_user, device_required
 from ..errors import BizError
@@ -101,17 +102,22 @@ def _compose(
         members_by_task.setdefault(member["task_id"], []).append(member)
 
     user_ids = sorted({member["user_id"] for member in members})
-    pairs = task_repo.checkin_pairs(user_ids) if user_ids else []
+    all_spot_ids = list(dict.fromkeys(spot_id for task in tasks for spot_id in task["spot_ids"]))
+    pairs = (
+        task_repo.checkin_pairs(user_ids, spot_ids=all_spot_ids)
+        if user_ids and all_spot_ids
+        else []
+    )
     pairs_by_user_spot: dict[tuple[int, int], str] = {
         (pair["user_id"], pair["spot_id"]): pair["last_time"] or "" for pair in pairs
     }
 
-    spot_cache: dict[int, dict | None] = {}
+    # 一次取齐当前页所有任务涉及的点位，避免每个点位一次 SELECT 的 N+1；
+    # 缺失的 id 用下方占位对象兜底（如点位已被删除而任务快照仍保留）。
+    spots_by_id = spot_repo.get_many(all_spot_ids)
 
     def spot_info(spot_id: int) -> dict:
-        if spot_id not in spot_cache:
-            spot_cache[spot_id] = spot_repo.get_any(spot_id)
-        spot = spot_cache[spot_id]
+        spot = spots_by_id.get(int(spot_id))
         if not spot:
             return {
                 "id": spot_id,
@@ -248,17 +254,27 @@ def admin_create_task():
         errors.extend(exc.errors or [{"field": "deadline", "message": exc.message}])
     if errors:
         raise BizError(400, "参数错误", errors=errors)
-    join_code = _new_join_code()
     admin = current_admin()
     created_by = str(admin.get("name") or admin.get("username") or "")
-    task_id = task_repo.create(
-        title=title,
-        group_name=group_name,
-        spot_ids=spot_ids,
-        join_code=join_code,
-        deadline=deadline,
-        created_by=created_by,
-    )
+    # _new_join_code 先探测未占用，但探测与 INSERT 之间仍可能有并发撞码；
+    # 由数据库 uk_join_code 唯一键兜底，捕获重复键后换新邀请码重试（最多 5 次）。
+    task_id: int | None = None
+    for _ in range(5):
+        join_code = _new_join_code()
+        try:
+            task_id = task_repo.create(
+                title=title,
+                group_name=group_name,
+                spot_ids=spot_ids,
+                join_code=join_code,
+                deadline=deadline,
+                created_by=created_by,
+            )
+            break
+        except IntegrityError:
+            continue
+    if task_id is None:
+        raise BizError(503, "邀请码生成繁忙，请稍后重试")
     task = task_repo.get_by_id(task_id)
     return ok(_compose([task], include_members=True)[0])
 
