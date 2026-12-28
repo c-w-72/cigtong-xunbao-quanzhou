@@ -96,6 +96,7 @@
 
       <view class="result__actions">
         <view class="btn btn--primary" @click="openMap">🗺 在地图上查看整条路线</view>
+        <view v-if="result.stops.length" class="btn btn--pretrip" @click="openPretrip">📝 行前预习小测（从首站开始）</view>
         <view class="btn" @click="generate">换一组再规划</view>
       </view>
       <text class="result__tip">AI 规划仅作参考：请以现场开放、交通与天气为准；规划结果不落库、不占护照进度。</text>
@@ -180,6 +181,15 @@ function openMap() {
     return
   }
   uni.showToast({ title: '请在 H5 中打开研学地图', icon: 'none' })
+}
+
+function openPretrip() {
+  if (!result.value || !result.value.stops.length) return
+  const first = result.value.stops[0]
+  const title = encodeURIComponent(result.value.title || '行前预习')
+  uni.navigateTo({
+    url: `/pages/quiz/quiz?spot_id=${first.spot_id}&kind=pretrip&pretrip_title=${title}`
+  })
 }
 
 onShow(() => {
@@ -414,6 +424,11 @@ onUnload(() => {
 .btn--primary {
   background: #0b3c5d;
   color: #f7f3ea;
+}
+.btn--pretrip {
+  background: #fff7e6;
+  color: #8a5a2a;
+  border: 1px solid #ead6ae;
 }
 .result__tip {
   display: block;

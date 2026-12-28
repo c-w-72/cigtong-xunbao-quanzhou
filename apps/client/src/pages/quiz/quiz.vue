@@ -12,8 +12,8 @@
 <template>
   <view class="page">
     <view class="head">
-      <text class="head__kicker">AI 研学小测{{ spotName ? ` · ${spotName}` : '' }}</text>
-      <text class="head__title">3 道小题，检验今天的收获</text>
+      <text class="head__kicker">{{ kind === 'pretrip' ? '📝 行前预习小测' : 'AI 研学小测' }}{{ (pretripTitle || spotName) ? ` · ${pretripTitle || spotName}` : '' }}</text>
+      <text class="head__title">{{ kind === 'pretrip' ? '出发前先热身，带着问题去现场' : '3 道小题，检验今天的收获' }}</text>
       <text class="head__sub">题目由 AI 依据本点位讲解词生成，选完立即判分并给解析。</text>
     </view>
 
@@ -53,11 +53,12 @@
         <text v-if="answered === questions.length" class="result__done">
           {{ correctCount === questions.length ? '全对！你已经是这个点位的小讲解员了。' : '答错的题可以对照解析，再测一组巩固一下。' }}
         </text>
+        <text v-if="cloudText" class="result__cloud">{{ cloudText }}</text>
         <view class="result__btns">
           <button class="btn btn--ghost" @click="load">再测一组</button>
           <button class="btn btn--primary" @click="backToSpot">返回点位</button>
         </view>
-        <text class="result__note">小测成绩仅本页自测，不计入护照进度，也不保存到数据库。</text>
+        <text class="result__note">小测成绩会同步云端（同时保留本机摘要用于离线证书），不计入盖章进度。</text>
       </view>
     </view>
   </view>
@@ -66,7 +67,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { onLoad, onUnload } from '@dcloudio/uni-app'
-import { generateQuiz } from '../../api/index.js'
+import { generateQuiz, postQuizAttempt } from '../../api/index.js'
 import { stopSpeaking } from '../../utils/voice.js'
 import { recordQuizAttempt } from '../../utils/quizStats.js'
 
@@ -76,6 +77,9 @@ const questions = ref([])
 const state = ref('loading')
 const errorText = ref('')
 const round = ref(0)
+const kind = ref('quiz')
+const pretripTitle = ref('')
+const cloudText = ref('')
 const letters = ['A', 'B', 'C', 'D']
 
 // 递增请求序号：连续点「再测一组」时丢弃晚到的旧响应
@@ -101,7 +105,7 @@ async function load() {
     round.value += 1
     state.value = 'ok'
     if (spotName.value) {
-      uni.setNavigationBarTitle({ title: `研学小测 · ${spotName.value}` })
+      uni.setNavigationBarTitle({ title: `${kind.value === 'pretrip' ? '行前预习' : '研学小测'} · ${spotName.value}` })
     }
   } catch (error) {
     if (current !== reqSeq) return
@@ -123,7 +127,28 @@ function choose(qi, oi) {
         correct: correctCount.value,
         total: questions.value.length
       })
+      saveCloud(correctCount.value, questions.value.length)
     }
+  }
+}
+
+async function saveCloud(correct, total) {
+  cloudText.value = '正在同步小测成绩到云端…'
+  try {
+    const data = await postQuizAttempt(
+      {
+        spot_id: spotId.value,
+        spot_name: kind.value === 'pretrip' ? (pretripTitle.value || spotName.value) : spotName.value,
+        kind: kind.value,
+        correct,
+        total,
+        answers: questions.value.map((item) => ({ picked: item.picked, answer: item.answer }))
+      },
+      { showError: false }
+    )
+    cloudText.value = `☁ 已同步云端 · 累计挑战 ${data.stats.attempts} 轮`
+  } catch {
+    cloudText.value = '已保存本机摘要；云端同步失败，可联网后再测一组'
   }
 }
 
@@ -140,6 +165,8 @@ function backToSpot() {
 
 onLoad((query) => {
   spotId.value = Number(query?.spot_id || 0)
+  kind.value = query?.kind === 'pretrip' ? 'pretrip' : 'quiz'
+  pretripTitle.value = query?.pretrip_title ? decodeURIComponent(String(query.pretrip_title)) : ''
   if (!spotId.value) {
     state.value = 'error'
     errorText.value = '缺少点位参数，请从点位详情页进入'
@@ -382,4 +409,5 @@ onUnload(() => {
   font-size: 11px;
   line-height: 1.5;
 }
+.result__cloud { display: block; margin-top: 8px; padding: 6px 9px; border-radius: 9px; background: #eef7f2; color: #1f6b58; font-size: 11.5px; line-height: 1.55; }
 </style>

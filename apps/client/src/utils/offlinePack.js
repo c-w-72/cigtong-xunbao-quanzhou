@@ -40,6 +40,12 @@ export function readOfflinePack() {
 export function offlineSummary() {
   const pack = readOfflinePack()
   if (!pack) return null
+  let bytes = 0
+  try {
+    bytes = (localStorage.getItem(OFFLINE_KEY) || '').length
+  } catch {
+    bytes = 0
+  }
   let guideCount = 0
   Object.values(pack.details || {}).forEach((detail) => {
     guideCount += Array.isArray(detail?.guides) ? detail.guides.length : 0
@@ -50,7 +56,8 @@ export function offlineSummary() {
     guideCount,
     taskCount: (pack.tasks || []).length,
     favoriteCount: (pack.favorites || []).length,
-    nickname: pack.profile?.nickname || ''
+    nickname: pack.profile?.nickname || '',
+    bytes
   }
 }
 

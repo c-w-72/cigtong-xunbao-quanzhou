@@ -16,12 +16,21 @@ from ..utils import fmt_time
 from .users import mask_device
 
 
-def create(user_id: int, spot_id: int, lat: float, lng: float, distance_m: int, radius_m: int) -> int:
+def create(
+    user_id: int,
+    spot_id: int,
+    lat: float,
+    lng: float,
+    distance_m: int,
+    radius_m: int,
+    note: str = "",
+    photo: str = "",
+) -> int:
     """写一条打卡记录，返回自增 id。"""
     return insert(
-        "INSERT INTO checkin (user_id, spot_id, lat, lng, distance_m, radius_m) "
-        "VALUES (%s,%s,%s,%s,%s,%s)",
-        (user_id, spot_id, lat, lng, distance_m, radius_m),
+        "INSERT INTO checkin (user_id, spot_id, lat, lng, distance_m, radius_m, note, photo) "
+        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
+        (user_id, spot_id, lat, lng, distance_m, radius_m, note[:500], photo[:255]),
     )
 
 
@@ -33,7 +42,8 @@ def list_mine(user_id: int, page: int, page_size: int) -> tuple[list[dict], int]
 
     offset = (page - 1) * page_size
     rows = fetch_all(
-        "SELECT c.id, c.spot_id, c.lat, c.lng, c.distance_m, c.radius_m, c.checkin_time, "
+        "SELECT c.id, c.spot_id, c.lat, c.lng, c.distance_m, c.radius_m, c.note, c.photo, "
+        "       c.checkin_time, "
         "       s.name AS spot_name, s.district, s.image "
         "FROM checkin c JOIN scenic_spot s ON s.id = c.spot_id "
         "WHERE c.user_id = %s ORDER BY c.checkin_time DESC, c.id DESC LIMIT %s OFFSET %s",
@@ -54,6 +64,8 @@ def _mine_row(row: dict) -> dict:
         "lng": float(row["lng"]),
         "distance_m": int(row["distance_m"]),
         "radius_m": int(row["radius_m"]),
+        "note": row.get("note") or "",
+        "photo": row.get("photo") or "",
         "checkin_time": fmt_time(row["checkin_time"]),
     }
 
@@ -71,6 +83,8 @@ def _admin_row(row: dict) -> dict:
         "radius_m": int(row["radius_m"]),
         "lat": float(row["lat"]),
         "lng": float(row["lng"]),
+        "note": row.get("note") or "",
+        "photo": row.get("photo") or "",
         "checkin_time": fmt_time(row["checkin_time"]),
     }
 
@@ -103,7 +117,7 @@ def _filters(
 
 ADMIN_SELECT = (
     "SELECT c.id, c.user_id, u.nickname, u.device_id, c.spot_id, s.name AS spot_name, "
-    "       c.distance_m, c.radius_m, c.lat, c.lng, c.checkin_time "
+    "       c.distance_m, c.radius_m, c.lat, c.lng, c.note, c.photo, c.checkin_time "
     "FROM checkin c JOIN `user` u ON u.id = c.user_id JOIN scenic_spot s ON s.id = c.spot_id "
 )
 
@@ -159,3 +173,38 @@ def export_rows(
         [*params, limit],
     )
     return [_admin_row(row) for row in rows]
+
+
+def notes_for_users(
+    user_ids: list[int], spot_ids: list[int] | None = None, limit: int = 30
+) -> list[dict]:
+    """小组成员的观察笔记（非空），供 AI 研学报告使用；按时间倒序、限条数。"""
+    if not user_ids:
+        return []
+    placeholders = ",".join(["%s"] * len(user_ids))
+    sql = (
+        "SELECT c.user_id, u.nickname, c.spot_id, s.name AS spot_name, c.note, c.photo, "
+        "       c.checkin_time FROM checkin c "
+        "JOIN `user` u ON u.id = c.user_id JOIN scenic_spot s ON s.id = c.spot_id "
+        f"WHERE c.user_id IN ({placeholders}) AND c.note <> '' "
+    )
+    params: list[Any] = list(user_ids)
+    if spot_ids:
+        placeholders2 = ",".join(["%s"] * len(spot_ids))
+        sql += f"AND c.spot_id IN ({placeholders2}) "
+        params.extend(spot_ids)
+    sql += "ORDER BY c.checkin_time DESC, c.id DESC LIMIT %s"
+    params.append(max(1, min(100, int(limit))))
+    rows = fetch_all(sql, params)
+    return [
+        {
+            "user_id": int(row["user_id"]),
+            "nickname": row["nickname"],
+            "spot_id": int(row["spot_id"]),
+            "spot_name": row["spot_name"],
+            "note": row["note"],
+            "has_photo": bool(row.get("photo")),
+            "checkin_time": fmt_time(row["checkin_time"]),
+        }
+        for row in rows
+    ]

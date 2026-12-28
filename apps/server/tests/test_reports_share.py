@@ -191,3 +191,95 @@ def test_personal_report_and_public_share(client, report_workspace, monkeypatch,
         headers=_h(DEVICE_P),
     ).get_json()["data"]["facts"]["quiz"]
     assert empty_quiz["attempts"] == 0 and empty_quiz["best_text"] == "尚未完成小测"
+
+
+def test_share_privacy_evaluation_feedback_and_revoke(client, report_workspace, monkeypatch):
+    """v1.7：分享有效期/访问计数/撤回与重新生成；教师量规随报告展示；AI 报告反馈。"""
+    monkeypatch.setattr(ai, "configured", lambda: False)
+    task = report_workspace["task"]
+    login = client.post("/api/admin/login", json={"username": "admin", "password": "Admin@123456"})
+    headers = {"Authorization": f"Bearer {login.get_json()['data']['token']}"}
+    evaluation = client.put(
+        f"/api/admin/tasks/{task['id']}/evaluation",
+        json={
+            "teacher_comment": "两位同学分工清楚，开元寺一站记录详尽。",
+            "rubric": {"participation": 5, "completion": 4, "inquiry": 4, "collaboration": 5},
+        },
+        headers=headers,
+    )
+    assert evaluation.status_code == 200
+    report = client.post(f"/api/admin/tasks/{task['id']}/report", headers=headers).get_json()["data"]
+    shared = client.post(
+        f"/api/admin/tasks/{task['id']}/share",
+        json={"report": report, "expires_days": 7},
+        headers=headers,
+    )
+    assert shared.status_code == 200
+    first = shared.get_json()["data"]
+    token = first["token"]
+    assert first["expires_at"] and first["view_count"] == 0 and first["revoked"] is False
+    assert first["evaluation"]["rubric"]["collaboration"] == 5
+    page = client.get(f"/api/share/{token}")
+    assert page.status_code == 200
+    html = page.get_data(as_text=True)
+    assert "教师评价量规" in html and "两位同学分工清楚" in html
+    info = client.get(f"/api/admin/tasks/{task['id']}/share", headers=headers).get_json()["data"]
+    assert info["exists"] is True and info["view_count"] == 1 and info["last_view_time"]
+    feedback = client.post(
+        f"/api/admin/tasks/{task['id']}/report/feedback",
+        json={"helpful": True, "reason": "数据准确"},
+        headers=headers,
+    )
+    assert feedback.status_code == 200
+    assert feedback.get_json()["data"]["summary"]["helpful"] == 1
+    assert (
+        client.post(
+            f"/api/admin/tasks/{task['id']}/report/feedback",
+            json={"helpful": "yes"},
+            headers=headers,
+        ).status_code
+        == 400
+    )
+    revoked = client.post(f"/api/admin/tasks/{task['id']}/share/revoke", headers=headers)
+    assert revoked.status_code == 200 and revoked.get_json()["data"]["revoked"] is True
+    assert client.get(f"/api/share/{token}").status_code == 410
+    assert (
+        client.post(
+            f"/api/admin/tasks/{task['id']}/share",
+            json={"report": report, "expires_days": 999},
+            headers=headers,
+        ).status_code
+        == 400
+    )
+    regenerated = client.post(
+        f"/api/admin/tasks/{task['id']}/share",
+        json={"report": report, "expires_days": 0},
+        headers=headers,
+    ).get_json()["data"]
+    assert regenerated["token"] != token and regenerated["expires_at"] is None
+    assert regenerated["revoked"] is False and regenerated["view_count"] == 0
+    assert client.get(f"/api/share/{regenerated['token']}").status_code == 200
+
+    personal = client.post(
+        "/api/reports/personal",
+        json={"quiz": {"attempts": 1, "bestCorrect": 1, "bestTotal": 3}},
+        headers=_h(DEVICE_P),
+    ).get_json()["data"]
+    pshare = client.post(
+        "/api/reports/personal/share",
+        json={"report": personal, "expires_days": 7},
+        headers=_h(DEVICE_P),
+    ).get_json()["data"]
+    ptoken = pshare["token"]
+    assert pshare["expires_at"] and pshare["view_count"] == 0
+    assert client.get(f"/api/share/{ptoken}").status_code == 200
+    pinfo = client.get("/api/reports/personal/share", headers=_h(DEVICE_P)).get_json()["data"]
+    assert pinfo["exists"] is True and pinfo["view_count"] == 1
+    assert (
+        client.post(
+            "/api/reports/personal/feedback", json={"helpful": False, "reason": "希望更具体"}, headers=_h(DEVICE_P)
+        ).json["data"]["summary"]["total"]
+        == 1
+    )
+    assert client.post("/api/reports/personal/share/revoke", headers=_h(DEVICE_P)).status_code == 200
+    assert client.get(f"/api/share/{ptoken}").status_code == 410

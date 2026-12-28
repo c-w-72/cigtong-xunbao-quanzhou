@@ -25,6 +25,10 @@
           <text class="stat__label">可研学点位</text>
         </view>
       </view>
+      <view class="hero__actions">
+        <view class="hero__action" @click="goMe">👤 我的研学</view>
+        <view class="hero__action hero__action--gold" @click="openDemo">🎬 3 分钟演示</view>
+      </view>
     </view>
 
     <view v-if="offlineMode" class="offline-banner">
@@ -59,21 +63,47 @@
       </view>
     </view>
 
-    <view class="tools">
-      <view class="tool" @click="openRoutePlan">
-        <text class="tool__icon">🧭</text>
-        <text class="tool__title">AI 规划路线</text>
-        <text class="tool__sub">按兴趣和时间定制</text>
+    <view class="primary-grid">
+      <view class="primary-card primary-card--task" @click="openTasks">
+        <text class="primary-card__icon">🎯</text>
+        <view class="primary-card__body">
+          <text class="primary-card__title">做小组任务</text>
+          <text class="primary-card__sub">邀请码加入 · 和同伴一起点亮路线</text>
+        </view>
+        <text class="primary-card__go">›</text>
       </view>
+      <view class="primary-card" @click="openRoutePlan">
+        <text class="primary-card__icon">🧭</text>
+        <view class="primary-card__body">
+          <text class="primary-card__title">AI 规划路线</text>
+          <text class="primary-card__sub">按兴趣和时间 · 自动避开已打卡</text>
+        </view>
+        <text class="primary-card__go">›</text>
+      </view>
+    </view>
+    <view class="more-toggle" @click="toolsOpen = !toolsOpen">
+      <text>{{ toolsOpen ? '收起更多工具 ▴' : '更多工具：拍照识景 · 离线研学包 · 行前小测 · 问 AI ▾' }}</text>
+    </view>
+    <view v-if="toolsOpen" class="tools">
       <view class="tool" @click="openVision">
         <text class="tool__icon">📷</text>
         <text class="tool__title">拍照识景</text>
-        <text class="tool__sub">拍一张认出研学点</text>
+        <text class="tool__sub">拍一张认出点位</text>
       </view>
-      <view class="tool" @click="openTasks">
-        <text class="tool__icon">🎯</text>
-        <text class="tool__title">小组任务</text>
-        <text class="tool__sub">邀请码加入看进度</text>
+      <view class="tool" @click="openOfflinePack">
+        <text class="tool__icon">📥</text>
+        <text class="tool__title">离线研学包</text>
+        <text class="tool__sub">出发前先下载</text>
+      </view>
+      <view class="tool" @click="goAi">
+        <text class="tool__icon">🤖</text>
+        <text class="tool__title">问 AI 小导游</text>
+        <text class="tool__sub">语音 / 多轮 / 历史</text>
+      </view>
+      <view class="tool" @click="openPretrip">
+        <text class="tool__icon">📝</text>
+        <text class="tool__title">行前预习</text>
+        <text class="tool__sub">先测一测再出发</text>
       </view>
     </view>
 
@@ -128,17 +158,17 @@
     </view>
 
     <view class="quick">
-      <view class="quick__item" @click="goPassport">
-        <text class="quick__icon">🎫</text>
-        <text class="quick__text">我的护照</text>
+      <view class="quick__item" @click="goMe">
+        <text class="quick__icon">👤</text>
+        <text class="quick__text">我的研学</text>
       </view>
       <view class="quick__item" @click="goAi">
         <text class="quick__icon">🤖</text>
         <text class="quick__text">问 AI 小导游</text>
       </view>
-      <view class="quick__item" @click="openOfflinePack">
-        <text class="quick__icon">📥</text>
-        <text class="quick__text">离线研学包</text>
+      <view class="quick__item" @click="openDemo">
+        <text class="quick__icon">🎬</text>
+        <text class="quick__text">演示模式</text>
       </view>
     </view>
   </view>
@@ -162,6 +192,7 @@ const nearby = ref([])
 const nearbyError = ref('')
 const offlineMode = ref(false)
 const offlineSavedAt = ref('')
+const toolsOpen = ref(false)
 
 const nearbySub = computed(() => {
   if (nearbyState.value === 'locating') return '正在请求定位权限…'
@@ -285,6 +316,18 @@ function openSpot(spot) {
 
 function goPassport() {
   uni.navigateTo({ url: '/pages/passport/passport' })
+}
+
+function goMe() {
+  uni.navigateTo({ url: '/pages/me/me' })
+}
+
+function openDemo() {
+  uni.navigateTo({ url: '/pages/demo/demo' })
+}
+
+function openPretrip() {
+  uni.navigateTo({ url: '/pages/quiz/quiz?spot_id=83&kind=pretrip&pretrip_title=' + encodeURIComponent('行前预习小测') })
 }
 
 function goAi() {
@@ -806,4 +849,19 @@ onShow(async () => {
   font-size: 11.5px;
   font-weight: 700;
 }
+.hero__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 13px; }
+.hero__action { padding: 7px 12px; border-radius: 999px; background: rgba(255,255,255,.14); color: #f7f3ea; font-size: 12px; font-weight: 700; border: 1px solid rgba(255,255,255,.25); }
+.hero__action--gold { background: #f4d48f; color: #3f2a12; border-color: #f4d48f; }
+.primary-grid { display: grid; grid-template-columns: 1fr; gap: 9px; margin-top: 12px; }
+.primary-card { display: flex; align-items: center; gap: 11px; padding: 13px 14px; border-radius: 15px; background: #fff; border: 1px solid #e9e2d4; box-shadow: 0 4px 12px rgba(11,60,93,.05); }
+.primary-card--task { background: linear-gradient(135deg, #0b3c5d, #1f7a6e); color: #f7f3ea; border-color: #1f7a6e; }
+.primary-card__icon { font-size: 25px; }
+.primary-card__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.primary-card__title { font-size: 15px; font-weight: 700; color: #0b3c5d; }
+.primary-card--task .primary-card__title { color: #fff8ea; }
+.primary-card__sub { font-size: 11px; color: #7b8792; }
+.primary-card--task .primary-card__sub { color: #d2e6df; }
+.primary-card__go { font-size: 24px; color: #c4b9a6; }
+.primary-card--task .primary-card__go { color: #f8dc9d; }
+.more-toggle { margin-top: 9px; padding: 9px 10px; text-align: center; border-radius: 11px; background: #fff; border: 1px dashed #dfd5c4; color: #0b3c5d; font-size: 12px; font-weight: 600; }
 </style>

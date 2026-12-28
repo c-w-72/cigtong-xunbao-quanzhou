@@ -67,7 +67,7 @@
             v-for="(spot, index) in task.spots"
             :key="spot.id"
             class="stop"
-            :class="{ 'stop--done': spot.done, 'stop--mine': spot.my_done }"
+            :class="{ 'stop--done': spot.qualified, 'stop--mine': spot.my_done }"
             @click="openSpot(spot.id)"
           >
             <text class="stop__no">{{ index + 1 }}</text>
@@ -75,12 +75,12 @@
               <text class="stop__name">{{ spot.name }}</text>
               <text class="stop__sub">{{ spot.district }} · {{ spot.category }}{{ spot.my_done ? ' · 我已盖章' : spot.done ? ' · 组员已盖章' : '' }}</text>
             </view>
-            <text class="stop__status">{{ spot.done ? '✅ 已点亮' : '⚪ 未打卡' }}</text>
+            <text class="stop__status">{{ spot.qualified ? '✅ 已达标' : spot.done ? `⏳ ${spot.stamped_count}/${spot.required_members} 人` : '⚪ 未打卡' }}</text>
           </view>
         </view>
 
         <text v-if="task.recent_checkin_time" class="task__recent">最近打卡：{{ task.recent_checkin_time.slice(5, 16) }}（{{ task.active_members }} 位组员已参与）</text>
-        <text class="task__hint">邀请码 {{ task.join_code }} · 点击点位可看详情并去盖章；进度在组员之间共享。</text>
+        <text class="task__hint">邀请码 {{ task.join_code }} · {{ (task.min_active_members || 1) > 1 ? `每站至少 ${task.min_active_members} 人打卡才达标 · ` : '' }}点击点位可看详情并去盖章；进度在组员之间共享。</text>
       </view>
     </view>
   </view>
@@ -88,7 +88,7 @@
 
 <script setup>
 import { ref } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import { fetchMyTasks, joinStudyTask } from '../../api/index.js'
 
 const code = ref('')
@@ -152,6 +152,21 @@ async function join() {
 
 function openSpot(id) {
   uni.navigateTo({ url: `/pages/spots/detail?id=${id}` })
+}
+
+onLoad((query) => {
+  const invite = String(query?.code || '').trim().toUpperCase()
+  if (/^[A-Z0-9]{6}$/.test(invite)) {
+    code.value = invite
+    replaceAutoJoin(invite)
+  }
+})
+
+let autoJoinTried = ''
+async function replaceAutoJoin(invite) {
+  if (autoJoinTried === invite) return
+  autoJoinTried = invite
+  uni.showToast({ title: `已带入邀请码 ${invite}，请点「加入小组」`, icon: 'none' })
 }
 
 onShow(load)

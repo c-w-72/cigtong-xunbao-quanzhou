@@ -218,6 +218,54 @@ export function shareTaskReport(id, report) {
   return request.post(API.adminTaskShare(id), report ? { report } : {})
 }
 
+/** 小组分享状态（有效期/撤回/访问次数）。 */
+export function fetchTaskShare(id) {
+  return request.get(API.adminTaskShare(id))
+}
+
+/** 生成/刷新小组报告分享（可带有效期天数：0 永久，默认 30 天）。 */
+export function shareTaskReportWithExpiry(id, report, expiresDays) {
+  return request.post(API.adminTaskShare(id), {
+    ...(report ? { report } : {}),
+    expires_days: expiresDays
+  })
+}
+
+export function revokeTaskShare(id) {
+  return request.post(API.adminTaskShareRevoke(id), {})
+}
+
+export function saveTaskEvaluation(id, data) {
+  return request.put(API.adminTaskEvaluation(id), data)
+}
+
+export function saveTaskRoster(id, names) {
+  return request.put(API.adminTaskRoster(id), { names })
+}
+
+export function fetchTaskTemplates() {
+  return request.get(API.adminTaskTemplates)
+}
+
+export function createTaskTemplate(data) {
+  return request.post(API.adminTaskTemplates, data)
+}
+
+export function deleteTaskTemplate(id) {
+  return request.delete(API.adminTaskTemplateDetail(id))
+}
+
+export function feedbackTaskReport(id, helpful, reason = '') {
+  return request.post(API.adminTaskReportFeedback(id), { helpful, reason })
+}
+
+export function fetchAiMetrics(days = 7) {
+  return request.get(API.adminAiMetrics, { params: { days } })
+}
+
+export function fetchQuizAnalytics() {
+  return request.get(API.adminQuizAnalytics)
+}
 /** 结束/恢复任务（0 已结束，1 进行中）。 */
 export function patchTaskStatus(id, status) {
   return request.patch(API.adminTaskStatus(id), { status })

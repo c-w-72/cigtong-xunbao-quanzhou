@@ -111,3 +111,27 @@ export function generatePersonalReport(quiz, options = {}) {
 export function sharePersonalReport(payload = {}, options = {}) {
   return post('/reports/personal/share', payload, options)
 }
+
+// ---------- v1.7 学习数据与隐私 ----------
+
+/** 保存一轮小测/行前预习成绩到云端（由后端累计最佳/总答对数）。 */
+export function postQuizAttempt(payload, options = {}) {
+  return post('/quiz-attempts', payload, options)
+}
+
+/** 云端小测统计与最近记录（跨设备）。 */
+export function fetchMyQuizAttempts(options = {}) {
+  return get('/quiz-attempts/mine', null, options)
+}
+
+export function fetchPersonalShareInfo(options = {}) {
+  return get('/reports/personal/share', null, options)
+}
+
+export function revokePersonalShare(options = {}) {
+  return post('/reports/personal/share/revoke', {}, options)
+}
+
+export function feedbackPersonalReport(helpful, reason = '', options = {}) {
+  return post('/reports/personal/feedback', { helpful, reason }, options)
+}

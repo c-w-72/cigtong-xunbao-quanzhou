@@ -36,6 +36,7 @@
         <view class="btn btn--primary" @click="build">🔄 更新离线包</view>
         <view class="btn" @click="clear">清除缓存</view>
       </view>
+      <text class="panel__hint">离线包占用约 {{ usageKb }} KB · 建议在 Wi-Fi 下更新</text>
       <text v-if="notice" class="notice">{{ notice }}</text>
     </view>
 
@@ -49,6 +50,14 @@
       <text v-if="notice" class="notice notice--error">{{ notice }}</text>
     </view>
 
+    <view class="install">
+      <text class="install__title">📲 安装到手机桌面（PWA）</text>
+      <text class="install__text">Android Chrome / Edge：浏览器菜单 →「安装应用」或「添加到主屏幕」；iPhone Safari：点分享 →「添加到主屏幕」。安装后像 App 一样启动；断网仍可打开已缓存的应用外壳与离线研学包。</text>
+      <view v-if="pwa.installAvailable" class="install__btn" @click="installPwa">⬇ 立即安装到桌面</view>
+      <text v-else class="install__state">{{ pwa.standalone ? '✅ 当前已在独立应用模式运行' : '若浏览器没有弹出安装按钮，请用浏览器菜单手动「添加到主屏幕」；不安装也可直接使用离线研学包' }}</text>
+      <text v-if="pwa.updateReady" class="install__state">🔄 发现新版本，更新会在下次打开时生效；也可点击浏览器顶部更新提示</text>
+    </view>
+
     <view class="tips">
       <text class="tips__title">使用说明</text>
       <text class="tips__item">1. 下载后首页与点位详情在接口不可用时会自动切到离线内容，并显示「离线研学包」提示条。</text>
@@ -60,9 +69,10 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { buildOfflinePack, clearOfflinePack, offlineSummary } from '../../utils/offlinePack.js'
+import { getPwaState, promptPwaInstall } from '../../utils/pwa.js'
 
 const summary = ref(null)
 const building = ref(false)
@@ -70,6 +80,8 @@ const progressCurrent = ref(0)
 const progressTotal = ref(16)
 const progressLabel = ref('')
 const notice = ref('')
+const pwa = reactive({ installAvailable: false, updateReady: false, standalone: false })
+const usageKb = computed(() => Math.max(1, Math.round(((summary.value?.bytes || 0) / 1024) * 10) / 10))
 
 const progressPercent = computed(() => {
   if (!progressTotal.value) return 0
@@ -79,6 +91,13 @@ const progressText = computed(() => `${progressLabel.value}（${progressCurrent.
 
 function refreshSummary() {
   summary.value = offlineSummary()
+  Object.assign(pwa, getPwaState())
+}
+
+async function installPwa() {
+  const result = await promptPwaInstall()
+  Object.assign(pwa, getPwaState())
+  if (result === 'accepted') uni.showToast({ title: '已提交安装，请在桌面查看', icon: 'none' })
 }
 
 async function build() {
@@ -121,6 +140,9 @@ function clear() {
 
 onShow(() => {
   refreshSummary()
+  if (typeof window !== 'undefined') {
+    window.addEventListener('haisi-pwa-installable', refreshSummary)
+  }
 })
 </script>
 
@@ -155,4 +177,9 @@ onShow(() => {
 .tips { margin-top: 10px; padding: 14px 16px; border-radius: 16px; background: #fff; border: 1px solid #ece5d8; }
 .tips__title { display: block; color: #0b3c5d; font-size: 13px; font-weight: 700; margin-bottom: 5px; }
 .tips__item { display: block; color: #7b8790; font-size: 11.5px; line-height: 1.75; }
+.install { margin-top: 10px; padding: 14px 16px; border-radius: 16px; background: linear-gradient(145deg, #eef7f3, #fff9ee); border: 1px solid #d6e4d8; }
+.install__title { display: block; color: #0b3c5d; font-size: 14px; font-weight: 700; }
+.install__text { display: block; margin-top: 6px; color: #54676a; font-size: 12px; line-height: 1.7; }
+.install__btn { display: inline-block; margin-top: 9px; padding: 9px 16px; border-radius: 999px; background: #0b3c5d; color: #f7f3ea; font-size: 12.5px; font-weight: 700; }
+.install__state { display: block; margin-top: 8px; color: #7c8a83; font-size: 11px; line-height: 1.6; }
 </style>

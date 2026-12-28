@@ -48,5 +48,18 @@ export default defineConfig({
       '/static': { target: 'http://127.0.0.1:5000', changeOrigin: true },
       '/uploads': { target: 'http://127.0.0.1:5000', changeOrigin: true }
     }
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        // 把 Vue 运行时与 uni 框架拆成独立长缓存 chunk，业务页面仍由 uni-app 按页面懒加载
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined
+          if (id.includes('@dcloudio')) return 'uni-vendor'
+          if (id.includes('/vue/') || id.includes('/@vue/') || id.includes('vue-i18n')) return 'vue-vendor'
+          return undefined
+        }
+      }
+    }
   }
 })

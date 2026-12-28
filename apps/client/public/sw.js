@@ -3,7 +3,7 @@
  * 同源静态资源（JS/CSS/图片/字体/静态地图与 AR 资源）stale-while-revalidate；
  * /api/ 不经过 SW 缓存，业务数据离线由离线研学包（localStorage）负责，避免缓存个人隐私接口。
  */
-const CACHE_NAME = 'haisi-pwa-shell-v1'
+const CACHE_NAME = 'haisi-pwa-shell-v2'
 const CORE_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/pwa-192.png', '/pwa-512.png']
 
 self.addEventListener('install', (event) => {
@@ -78,4 +78,8 @@ self.addEventListener('fetch', (event) => {
       return network.then((response) => response || new Response('', { status: 504, statusText: 'Offline' }))
     })
   )
+})
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting()
 })

@@ -1,0 +1,37 @@
+/* v1.7 基础无障碍与可读性增强：焦点可见、减少动效偏好、系统字体放大 */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+input,
+textarea,
+button,
+[role='button'],
+uni-button,
+uni-input,
+uni-textarea {
+  outline-offset: 2px;
+}
+input:focus-visible,
+textarea:focus-visible,
+button:focus-visible,
+a:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid #0b3c5d !important;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+@media (prefers-contrast: more) {
+  .page {
+    --color-muted: #374151;
+  }
+}

@@ -44,6 +44,7 @@ def task_workspace(app, client, admin_headers, sample_spots):
     with app.app_context():
         _cleanup_users()
         execute("DELETE FROM study_task WHERE title LIKE %s", ("__TEST__任务%",))
+        execute("DELETE FROM task_template WHERE name LIKE %s", ("__TEST__模板%",))
 
     def make_task(**overrides) -> dict:
         payload = {
@@ -65,6 +66,7 @@ def task_workspace(app, client, admin_headers, sample_spots):
         for task_id in created:
             execute("DELETE FROM study_task WHERE id = %s", (task_id,))
         execute("DELETE FROM study_task WHERE title LIKE %s", ("__TEST__任务%",))
+        execute("DELETE FROM task_template WHERE name LIKE %s", ("__TEST__模板%",))
         _cleanup_users()
 
 
@@ -341,3 +343,101 @@ def test_task_edit_reminder_and_analytics(client, task_workspace, admin_headers)
     assert spot_pub["assigned_tasks"] >= 1 and spot_pub["completed_tasks"] >= 1
     assert 0 <= spot_pub["completion_rate"] <= 100
     assert client.get("/api/admin/tasks/analytics").status_code == 401
+
+
+def test_v17_fair_rule_evaluation_roster_and_template(client, task_workspace, admin_headers, app):
+    """v1.7：至少 N 人同站打卡才达标、教师量规评语、应到名单核对、云端任务模板。"""
+    task = task_workspace["create"](min_active_members=2)
+    pub = task_workspace["sample_spots"]["published"]
+    code = task["join_code"]
+    assert task["min_active_members"] == 2
+    assert client.post("/api/tasks/join", json={"code": code}, headers=_h(DEVICE_A)).status_code == 200
+    assert (
+        client.post(
+            "/api/checkins", json={"spot_id": pub["id"], "lat": 24.9, "lng": 118.6}, headers=_h(DEVICE_A)
+        ).status_code
+        == 200
+    )
+    detail = client.get(f"/api/admin/tasks/{task['id']}", headers=admin_headers).get_json()["data"]
+    first = next(spot for spot in detail["spots"] if spot["id"] == pub["id"])
+    assert first["done"] is True and first["qualified"] is False and first["stamped_count"] == 1
+    assert detail["completed_spots"] == 0 and detail["progress_percent"] == 0
+    assert client.post("/api/tasks/join", json={"code": code}, headers=_h(DEVICE_B)).status_code == 200
+    assert (
+        client.post(
+            "/api/checkins", json={"spot_id": pub["id"], "lat": 24.9, "lng": 118.6}, headers=_h(DEVICE_B)
+        ).status_code
+        == 200
+    )
+    detail = client.get(f"/api/admin/tasks/{task['id']}", headers=admin_headers).get_json()["data"]
+    first = next(spot for spot in detail["spots"] if spot["id"] == pub["id"])
+    assert first["qualified"] is True and first["stamped_count"] == 2 and detail["completed_spots"] == 1
+    assert detail["progress_percent"] == 50
+    assert (
+        client.put(
+            f"/api/admin/tasks/{task['id']}",
+            json={
+                "title": task["title"],
+                "group_name": task["group_name"],
+                "spot_ids": [pub["id"], task_workspace["sample_spots"]["empty"]["id"]],
+                "deadline": "2099-12-31 23:59:59",
+                "min_active_members": 10,
+            },
+            headers=admin_headers,
+        ).status_code
+        == 400
+    )
+
+    evaluation = client.put(
+        f"/api/admin/tasks/{task['id']}/evaluation",
+        json={
+            "teacher_comment": "两人协作完成了第一站，继续保持。",
+            "rubric": {"participation": 5, "completion": 4, "inquiry": 4, "collaboration": 5},
+        },
+        headers=admin_headers,
+    )
+    assert evaluation.status_code == 200
+    assert evaluation.get_json()["data"]["rubric"]["collaboration"] == 5
+    assert (
+        client.put(
+            f"/api/admin/tasks/{task['id']}/evaluation",
+            json={"teacher_comment": "x", "rubric": {"participation": 6}},
+            headers=admin_headers,
+        ).status_code
+        == 400
+    )
+    nickname = detail["members"][0]["nickname"]
+    roster = client.put(
+        f"/api/admin/tasks/{task['id']}/roster",
+        json={"names": [nickname, "未到同学", "未到同学"]},
+        headers=admin_headers,
+    )
+    assert roster.status_code == 200
+    roster_data = roster.get_json()["data"]
+    assert roster_data["names"] == [nickname, "未到同学"]
+    assert roster_data["missing"] == ["未到同学"]
+    detail = client.get(f"/api/admin/tasks/{task['id']}", headers=admin_headers).get_json()["data"]
+    assert detail["evaluation"]["teacher_comment"].startswith("两人协作")
+    assert detail["roster"]["missing"] == ["未到同学"]
+
+    template = client.post(
+        "/api/admin/task-templates",
+        json={
+            "name": "__TEST__模板-公平规则",
+            "title": "云端模板标题",
+            "group_name": "第 2 组",
+            "template": "custom",
+            "spot_ids": [pub["id"]],
+            "deadline": "2099-12-31 23:59:59",
+        },
+        headers=admin_headers,
+    )
+    assert template.status_code == 200
+    template_id = template.get_json()["data"]["id"]
+    listed = client.get("/api/admin/task-templates", headers=admin_headers).get_json()["data"]["list"]
+    assert any(item["id"] == template_id for item in listed)
+    assert client.delete(f"/api/admin/task-templates/{template_id}", headers=admin_headers).status_code == 200
+    assert client.delete(f"/api/admin/task-templates/{template_id}", headers=admin_headers).status_code == 404
+    analytics = client.get("/api/admin/tasks/analytics", headers=admin_headers).get_json()["data"]
+    assert "participation_board" in analytics and "growth_board" in analytics
+    assert any(item["id"] == task["id"] for item in analytics["growth_board"])

@@ -85,16 +85,35 @@
         </view>
         <text v-if="report.notice" class="report__notice">{{ report.notice }}</text>
         <view class="report__actions">
+          <select v-if="report" v-model="shareExpiresDays" class="share-expiry-select">
+            <option :value="7">7 天有效</option>
+            <option :value="30">30 天有效</option>
+            <option :value="90">90 天有效</option>
+            <option :value="0">永久有效</option>
+          </select>
           <view class="act act--green" :class="{ 'act--busy': shareLoading }" @click="createShare">
             {{ shareLoading ? '正在生成分享页…' : (shareInfo ? '🔗 刷新公开分享页' : '🔗 生成公开分享页') }}
           </view>
         </view>
+        <view class="report-feedback">
+          <text>这份报告对你有帮助吗？</text>
+          <text class="report-feedback__btn" @click="sendFeedback(true)">👍 有用</text>
+          <text class="report-feedback__btn" @click="sendFeedback(false)">✍ 需改进</text>
+          <text v-if="feedbackMessage" class="report-feedback__msg">{{ feedbackMessage }}</text>
+        </view>
         <view v-if="shareInfo" class="share-box">
           <text class="share-box__title">只读分享链接（可发给老师/家长）</text>
           <text class="share-box__url" selectable>{{ shareInfo.url }}</text>
+          <text class="share-box__meta">
+            {{ shareInfo.revoked ? '已撤回（旧链接永久失效）' : (shareInfo.expires_at ? `有效期至 ${String(shareInfo.expires_at).slice(0, 16)}` : '永久有效') }}
+            · 已访问 {{ shareInfo.view_count || 0 }} 次{{ shareInfo.last_view_time ? ` · 最近 ${String(shareInfo.last_view_time).slice(5, 16)}` : '' }}
+          </text>
           <view class="share-box__actions">
-            <view class="mini-btn" @click="copyShare">复制链接</view>
-            <view class="mini-btn" @click="openShare">打开分享页</view>
+            <view v-if="!shareInfo.revoked" class="mini-btn" @click="copyShare">复制链接</view>
+            <view v-if="!shareInfo.revoked" class="mini-btn" @click="openSharePage">打开 / 打印</view>
+            <view v-if="!shareInfo.revoked" class="mini-btn" @click="refreshShareInfo">刷新访问</view>
+            <view v-if="!shareInfo.revoked" class="mini-btn mini-btn--danger" @click="revokeShare">撤回链接</view>
+            <view v-if="shareInfo.revoked" class="mini-btn" @click="createShare">重新生成链接</view>
           </view>
         </view>
       </view>
@@ -123,8 +142,12 @@ import {
   fetchFavorites,
   fetchMe,
   fetchMyCheckins,
+  fetchMyQuizAttempts,
   fetchMyTasks,
+  fetchPersonalShareInfo,
+  feedbackPersonalReport,
   generatePersonalReport,
+  revokePersonalShare,
   sharePersonalReport
 } from '../../api/index.js'
 import { readQuizStats } from '../../utils/quizStats.js'
@@ -141,6 +164,9 @@ const report = ref(null)
 const reportLoading = ref(false)
 const shareInfo = ref(null)
 const shareLoading = ref(false)
+const shareExpiresDays = ref(30)
+const feedbackMessage = ref('')
+const quizSource = ref('local')
 const posterUrl = ref('')
 const posterFileName = ref('刺桐寻宝-泉州研学足迹成就海报.png')
 const canDownload = ref(false)
@@ -204,12 +230,43 @@ async function load() {
     favorites.value = favs.list || []
     tasks.value = myTasks.list || []
     nickname.value = me.nickname || '研学同学'
-    quiz.value = readQuizStats()
+    const localQuiz = readQuizStats()
+    try {
+      const cloudQuiz = await fetchMyQuizAttempts({ showError: false })
+      if (cloudQuiz.stats && cloudQuiz.stats.attempts > 0) {
+        quiz.value = {
+          attempts: cloudQuiz.stats.attempts,
+          bestCorrect: cloudQuiz.stats.best_correct,
+          bestTotal: cloudQuiz.stats.best_total || 3,
+          totalCorrect: cloudQuiz.stats.total_correct,
+          spots: cloudQuiz.stats.spots
+        }
+        quizSource.value = 'cloud'
+      } else {
+        quiz.value = localQuiz
+        quizSource.value = 'local'
+      }
+    } catch {
+      quiz.value = localQuiz
+      quizSource.value = 'local'
+    }
+    if (seq === reqSeq) loadShareInfo()
     state.value = 'ok'
   } catch (error) {
     if (seq !== reqSeq) return
     state.value = 'error'
     errorText.value = error?.message || '档案加载失败，请稍后重试'
+  }
+}
+
+async function loadShareInfo() {
+  try {
+    const info = await fetchPersonalShareInfo({ showError: false })
+    if (info.exists) {
+      shareInfo.value = { ...info, url: info.url || shareInfo.value?.url }
+    }
+  } catch {
+    // 分享状态刷新失败不影响成长档案
   }
 }
 
@@ -244,14 +301,54 @@ async function createShare() {
   if (!report.value || shareLoading.value) return
   shareLoading.value = true
   try {
-    const shared = await sharePersonalReport({ quiz: quizPayload(), report: report.value }, { showError: true })
+    const shared = await sharePersonalReport(
+      { quiz: quizPayload(), report: report.value, expires_days: shareExpiresDays.value },
+      { showError: true }
+    )
     if (shared.report) report.value = shared.report
-    shareInfo.value = { url: shared.url, token: shared.token, refreshed: shared.refreshed }
+    shareInfo.value = { ...shared, exists: true }
+    feedbackMessage.value = ''
     uni.showToast({ title: shared.refreshed ? '分享页已刷新，原链接仍有效' : '公开分享页已生成', icon: 'none' })
   } catch (error) {
     uni.showToast({ title: String(error?.message || '分享页生成失败').slice(0, 40), icon: 'none' })
   } finally {
     shareLoading.value = false
+  }
+}
+
+async function refreshShareInfo() {
+  await loadShareInfo()
+}
+
+async function revokeShare() {
+  uni.showModal({
+    title: '撤回公开分享页',
+    content: '撤回后原链接永久失效，家长/老师将无法打开；可重新生成新链接。',
+    confirmText: '撤回',
+    success: async (res) => {
+      if (!res.confirm) return
+      try {
+        const info = await revokePersonalShare({ showError: true })
+        shareInfo.value = { ...shareInfo.value, ...info, exists: true }
+        uni.showToast({ title: '分享链接已撤回', icon: 'none' })
+      } catch {
+        // 拦截器已提示
+      }
+    }
+  })
+}
+
+function openSharePage() {
+  if (shareInfo.value?.url && typeof window !== 'undefined') window.open(shareInfo.value.url, '_blank', 'noopener')
+}
+
+async function sendFeedback(helpful) {
+  if (!report.value) return
+  try {
+    const data = await feedbackPersonalReport(helpful, '', { showError: true })
+    feedbackMessage.value = helpful ? `感谢反馈！已记录（累计 ${data.summary.total} 条）` : '已记录改进建议，可重新生成报告再分享'
+  } catch {
+    // 拦截器已提示
   }
 }
 
@@ -565,4 +662,10 @@ onUnload(() => {
 .poster-actions { display: flex; gap: 10px; }
 .poster-btn { flex: 1; padding: 10px 8px; border-radius: 11px; text-align: center; background: #f0e8d8; color: #5d452a; font-size: 13px; font-weight: 700; text-decoration: none; }
 .poster-btn--primary { background: #0b3c5d; color: #fff8ea; }
+.share-expiry-select { flex: 0 0 96px; height: 38px; padding: 0 6px; border-radius: 9px; border: 1px solid #d9ceb9; background: #fff; color: #0b3c5d; font-size: 11px; }
+.report-feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 10px; color: #7b8790; font-size: 11.5px; }
+.report-feedback__btn { padding: 3px 9px; border-radius: 999px; background: #f5f0e5; color: #5c4a2d; font-size: 11.5px; font-weight: 700; }
+.report-feedback__msg { flex-basis: 100%; color: #1f7a6e; }
+.share-box__meta { display: block; margin-top: 4px; color: #7b8790; font-size: 10.5px; line-height: 1.5; }
+.mini-btn--danger { color: #b45309; border-color: #ecd0b0; }
 </style>

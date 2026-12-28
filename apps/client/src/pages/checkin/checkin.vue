@@ -32,6 +32,26 @@
         </view>
       </view>
 
+      <view class="observe">
+        <text class="observe__label">行中观察笔记（可选，会进入报告素材）</text>
+        <textarea
+          v-model="note"
+          class="observe__input"
+          maxlength="500"
+          placeholder="我看到了什么？发现了什么小细节？"
+          :disabled="submitting"
+        />
+        <view class="observe__row">
+          <view class="observe__photo-btn" @click="choosePhoto">📷 {{ photoUrl ? '更换观察照片' : '添加观察照片（可选）' }}</view>
+          <text v-if="photoUploading" class="observe__uploading">上传中…</text>
+          <view v-if="photoUrl" class="observe__thumb-wrap">
+            <image class="observe__thumb" :src="photoUrl" mode="aspectFill" />
+            <text class="observe__remove" @click="removePhoto">移除</text>
+          </view>
+        </view>
+        <text v-if="photoError" class="observe__error">{{ photoError }}</text>
+      </view>
+
       <view class="btns">
         <button class="btn btn--ghost" :disabled="locating" @click="locate">
           {{ locating ? '定位中…' : '获取当前位置' }}
@@ -54,6 +74,7 @@
       <view v-for="item in history" :key="item.id" class="history__item">
         <text class="history__spot">{{ item.spot_name }}</text>
         <text class="history__time">{{ item.checkin_time }} · {{ item.distance_m }} m</text>
+        <text v-if="item.note" class="history__note">📝 {{ item.note }}</text>
       </view>
       <text v-if="!history.length" class="history__empty">还没有盖章记录，选一个点位试试。</text>
     </view>
@@ -64,6 +85,8 @@
 import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { createCheckin, fetchMyCheckins, fetchSpotDetail } from '../../api/index.js'
+import { BASE_URL } from '../../utils/request.js'
+import { getDeviceId } from '../../utils/device.js'
 
 const spotId = ref(0)
 const spot = ref({})
@@ -76,6 +99,10 @@ const state = ref('loading')
 const errorText = ref('')
 const result = ref(null)
 const history = ref([])
+const note = ref('')
+const photoUrl = ref('')
+const photoUploading = ref(false)
+const photoError = ref('')
 
 async function load() {
   state.value = 'loading'
@@ -127,6 +154,58 @@ function simulate() {
   uni.showToast({ title: '已填入点位坐标', icon: 'none' })
 }
 
+function choosePhoto() {
+  if (photoUploading.value) return
+  photoError.value = ''
+  uni.chooseImage({
+    count: 1,
+    sizeType: ['compressed'],
+    sourceType: ['album', 'camera'],
+    success(res) {
+      const path = res.tempFilePaths?.[0] || res.tempFiles?.[0]?.path
+      if (path) uploadPhoto(path)
+    },
+    fail() {
+      uni.showToast({ title: '未选择照片', icon: 'none' })
+    }
+  })
+}
+
+function uploadPhoto(filePath) {
+  photoUploading.value = true
+  uni.uploadFile({
+    url: `${BASE_URL}/checkins/photo`,
+    filePath,
+    name: 'file',
+    header: { 'X-Device-Id': getDeviceId() },
+    success(res) {
+      let body = null
+      try {
+        body = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
+      } catch {
+        body = null
+      }
+      if (body && body.code === 0 && body.data && body.data.url) {
+        photoUrl.value = body.data.url
+        photoError.value = ''
+      } else {
+        photoError.value = (body && body.message) || '照片上传失败，可跳过照片继续打卡'
+      }
+    },
+    fail() {
+      photoError.value = '照片上传失败，请检查网络；可跳过照片继续打卡'
+    },
+    complete() {
+      photoUploading.value = false
+    }
+  })
+}
+
+function removePhoto() {
+  photoUrl.value = ''
+  photoError.value = ''
+}
+
 async function submit() {
   const latNum = Number(lat.value)
   const lngNum = Number(lng.value)
@@ -134,15 +213,27 @@ async function submit() {
     uni.showToast({ title: '请填写有效坐标', icon: 'none' })
     return
   }
+  if (photoUploading.value) {
+    uni.showToast({ title: '照片正在上传，请稍候', icon: 'none' })
+    return
+  }
   submitting.value = true
   result.value = null
   try {
-    const data = await createCheckin({ spot_id: spotId.value, lat: latNum, lng: lngNum })
+    const data = await createCheckin({
+      spot_id: spotId.value,
+      lat: latNum,
+      lng: lngNum,
+      note: note.value.trim(),
+      photo: photoUrl.value
+    })
     radius.value = data.radius_m
     result.value = {
       ok: true,
       text: `距离 ${data.distance_m} 米，在 ${data.radius_m} 米半径内，护照已盖上一枚章。`
     }
+    note.value = ''
+    photoUrl.value = ''
     await loadHistory()
   } catch (error) {
     if (error?.data && typeof error.data.distance_m === 'number') {
@@ -349,4 +440,15 @@ onLoad((query) => {
   color: #e76f51;
   font-weight: 700;
 }
+.observe { margin-top: 12px; padding: 12px; border-radius: 13px; background: #fffaf0; border: 1px solid #eadfca; }
+.observe__label { display: block; color: #0b3c5d; font-size: 12px; font-weight: 700; margin-bottom: 6px; }
+.observe__input { width: 100%; min-height: 72px; padding: 8px 10px; border-radius: 10px; background: #fff; border: 1px solid #e7dfd2; color: #374151; font-size: 13px; line-height: 1.6; box-sizing: border-box; }
+.observe__row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.observe__photo-btn { padding: 7px 11px; border-radius: 999px; background: #fff; border: 1px solid #d9ceb9; color: #8a5a2a; font-size: 12px; font-weight: 600; }
+.observe__uploading { font-size: 11px; color: #1f7a6e; }
+.observe__thumb-wrap { display: flex; align-items: center; gap: 7px; }
+.observe__thumb { width: 52px; height: 52px; border-radius: 8px; }
+.observe__remove { color: #b45309; font-size: 11px; text-decoration: underline; }
+.observe__error { display: block; margin-top: 6px; color: #b91c1c; font-size: 11px; line-height: 1.5; }
+.history__note { display: block; margin-top: 4px; color: #7c5b32; font-size: 11.5px; line-height: 1.55; }
 </style>

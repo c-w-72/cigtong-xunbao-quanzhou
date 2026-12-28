@@ -11,7 +11,7 @@
 
 from __future__ import annotations
 
-from flask import Blueprint
+from flask import Blueprint, request
 
 from ..auth import current_user, device_required
 from ..config import settings
@@ -20,6 +20,7 @@ from ..geo import haversine_m, valid_lat, valid_lng
 from ..repositories import checkins as checkin_repo
 from ..repositories import spots as spot_repo
 from ..response import ok, page_data
+from ..upload import save_image
 from ..utils import json_body, page_args
 
 checkins_bp = Blueprint("checkins", __name__)
@@ -58,6 +59,14 @@ def create_checkin():
 
     lat = _coordinate(data, "lat", valid_lat)
     lng = _coordinate(data, "lng", valid_lng)
+    note = str(data.get("note") or "").strip()
+    if len(note) > 500:
+        raise BizError(400, "参数错误", errors=[{"field": "note", "message": "观察笔记不能超过 500 个字符"}])
+    photo = str(data.get("photo") or "").strip()
+    if photo and (
+        len(photo) > 255 or not photo.startswith("/uploads/") or ".." in photo
+    ):
+        raise BizError(400, "参数错误", errors=[{"field": "photo", "message": "照片地址不合法，请重新上传"}])
 
     # 纬度在前，顺序写错会算出几十公里甚至 NaN，测试专门盯这条
     distance = haversine_m(lat, lng, spot["lat"], spot["lng"])
@@ -69,8 +78,28 @@ def create_checkin():
             data={"distance_m": distance, "radius_m": radius, "within_radius": False},
         )
 
-    checkin_id = checkin_repo.create(current_user()["id"], spot_id, lat, lng, distance, radius)
-    return ok({"id": checkin_id, "spot_id": spot_id, "distance_m": distance, "radius_m": radius})
+    checkin_id = checkin_repo.create(
+        current_user()["id"], spot_id, lat, lng, distance, radius, note, photo
+    )
+    return ok(
+        {
+            "id": checkin_id,
+            "spot_id": spot_id,
+            "distance_m": distance,
+            "radius_m": radius,
+            "note": note,
+            "photo": photo,
+        }
+    )
+
+
+@checkins_bp.post("/checkins/photo")
+@device_required(write=True)
+def upload_checkin_photo():
+    """打卡观察照片上传：复用四道关（空/超限/扩展名/文件头），返回 /uploads 相对地址。"""
+    file = request.files.get("file")
+    saved = save_image(file)
+    return ok({"url": saved["url"], "filename": saved["filename"], "size": saved["size"]})
 
 
 @checkins_bp.get("/checkins/mine")

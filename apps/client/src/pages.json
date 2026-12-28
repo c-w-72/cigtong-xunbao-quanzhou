@@ -66,6 +66,18 @@
       "style": {
         "navigationBarTitleText": "离线研学包"
       }
+    },
+    {
+      "path": "pages/me/me",
+      "style": {
+        "navigationBarTitleText": "我的研学"
+      }
+    },
+    {
+      "path": "pages/demo/demo",
+      "style": {
+        "navigationBarTitleText": "3 分钟演示模式"
+      }
     }
   ],
   "globalStyle": {

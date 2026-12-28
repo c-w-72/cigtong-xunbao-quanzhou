@@ -30,6 +30,7 @@ RATE_WINDOW_SECONDS = 60
 
 _lock = threading.Lock()
 _hits: dict[str, deque[float]] = defaultdict(deque)
+_LAST_USAGE_TOKENS = 0
 
 SITE_NAME = "刺桐寻宝 · 泉州世遗研学"
 MAX_QUESTION_LEN = 500
@@ -156,6 +157,31 @@ def reset_rate_limit(device_id: str | None = None) -> None:
             _hits.clear()
         else:
             _hits.pop(device_id, None)
+
+
+def record_metric(
+    kind: str,
+    ok: bool,
+    started: float,
+    *,
+    tokens: int | None = None,
+    note: str = "",
+) -> None:
+    """记录一次 AI 调用（失败绝不反向影响业务）。"""
+    try:
+        from .repositories import ai_metrics
+
+        ai_metrics.record(
+            kind=kind,
+            ok=ok,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            tokens=_LAST_USAGE_TOKENS if tokens is None else tokens,
+            provider=PROVIDER_NAME,
+            model=model_name(),
+            note=note,
+        )
+    except Exception:  # noqa: BLE001 - 可观测性不允许影响主流程
+        pass
 
 
 def build_messages(
@@ -297,6 +323,15 @@ def complete_upstream(messages: list[dict], max_tokens: int = QUIZ_MAX_TOKENS) -
     with urllib.request.urlopen(request, timeout=60) as response:
         raw = response.read()
     obj = json.loads(raw.decode("utf-8", errors="replace"))
+    global _LAST_USAGE_TOKENS
+    usage = obj.get("usage") if isinstance(obj, dict) else None
+    if isinstance(usage, dict):
+        try:
+            _LAST_USAGE_TOKENS = int(usage.get("total_tokens") or 0)
+        except (TypeError, ValueError):
+            _LAST_USAGE_TOKENS = 0
+    else:
+        _LAST_USAGE_TOKENS = 0
     choices = obj.get("choices") or []
     if not choices:
         raise RuntimeError("quiz upstream returned no choices")
@@ -361,11 +396,15 @@ def generate_quiz(spot: dict, guides: list[dict]) -> list[dict]:
     """出题入口：调用上游并校验；一次解析失败会再试一次，仍失败则抛出（api 层转 502）。"""
     messages = build_quiz_messages(spot, guides)
     last_exc: Exception | None = None
+    started = time.perf_counter()
     for _ in range(2):
         try:
-            return parse_quiz(complete_upstream(messages))
+            result = parse_quiz(complete_upstream(messages))
+            record_metric("quiz", True, started)
+            return result
         except Exception as exc:  # noqa: BLE001 - 上游输出异常/网络异常都重试一次
             last_exc = exc
+    record_metric("quiz", False, started, note=sanitize_error(last_exc) if last_exc else "unknown")
     raise RuntimeError(f"quiz generation failed: {sanitize_error(last_exc) if last_exc else 'unknown'}")
 
 
@@ -476,11 +515,17 @@ def generate_route_plan(interest: str, hours: float, spots: list[dict]) -> dict:
     by_id = {int(spot["id"]): spot for spot in spots}
     messages = build_route_messages(interest, hours, spots)
     last_exc: Exception | None = None
+    started = time.perf_counter()
     for _ in range(2):
         try:
-            return parse_route_plan(complete_upstream(messages, max_tokens=ROUTE_MAX_TOKENS), by_id)
+            result = parse_route_plan(
+                complete_upstream(messages, max_tokens=ROUTE_MAX_TOKENS), by_id
+            )
+            record_metric("route", True, started)
+            return result
         except Exception as exc:  # noqa: BLE001 - 上游/格式异常都重试一次
             last_exc = exc
+    record_metric("route", False, started, note=sanitize_error(last_exc) if last_exc else "unknown")
     raise RuntimeError(f"route generation failed: {sanitize_error(last_exc) if last_exc else 'unknown'}")
 
 
@@ -548,11 +593,17 @@ def generate_vision_result(image_data_url: str, spots: list[dict]) -> dict:
     by_id = {int(spot["id"]): spot for spot in spots}
     messages = build_vision_messages(image_data_url, spots)
     last_exc: Exception | None = None
+    started = time.perf_counter()
     for _ in range(2):
         try:
-            return parse_vision_result(complete_upstream(messages, max_tokens=VISION_MAX_TOKENS), by_id)
+            result = parse_vision_result(
+                complete_upstream(messages, max_tokens=VISION_MAX_TOKENS), by_id
+            )
+            record_metric("vision", True, started)
+            return result
         except Exception as exc:  # noqa: BLE001 - 上游/格式异常重试一次
             last_exc = exc
+    record_metric("vision", False, started, note=sanitize_error(last_exc) if last_exc else "unknown")
     raise RuntimeError(f"vision recognition failed: {sanitize_error(last_exc) if last_exc else 'unknown'}")
 
 
@@ -613,11 +664,15 @@ def generate_report(kind: str, facts: dict) -> dict:
     """研学报告入口：AI 调用并校验，失败重试一次；异常由 API 层回退规则模板。"""
     messages = build_report_messages(kind, facts)
     last_exc: Exception | None = None
+    started = time.perf_counter()
     for _ in range(2):
         try:
-            return parse_report(complete_upstream(messages, max_tokens=REPORT_MAX_TOKENS))
+            result = parse_report(complete_upstream(messages, max_tokens=REPORT_MAX_TOKENS))
+            record_metric("report", True, started)
+            return result
         except Exception as exc:  # noqa: BLE001 - 上游/格式异常都重试一次
             last_exc = exc
+    record_metric("report", False, started, note=sanitize_error(last_exc) if last_exc else "unknown")
     raise RuntimeError(
         f"report generation failed: {sanitize_error(last_exc) if last_exc else 'unknown'}"
     )

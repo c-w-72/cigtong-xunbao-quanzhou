@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from html import escape as html_escape
 from secrets import token_hex
 from typing import Any
@@ -21,6 +21,7 @@ from ..auth import admin_required, current_admin, current_user, device_required
 from ..errors import BizError
 from ..repositories import checkins as checkin_repo
 from ..repositories import favorites as fav_repo
+from ..repositories import quiz_attempts as quiz_repo
 from ..repositories import reports as report_repo
 from ..repositories import spots as spot_repo
 from ..repositories import study_tasks as task_repo
@@ -90,17 +91,31 @@ def _group_facts(task: dict) -> dict:
                 "district": spot.get("district") or "",
                 "category": spot.get("category") or "",
                 "done": bool(spot.get("done")),
+                "qualified": bool(spot.get("qualified", spot.get("done"))),
+                "required_members": int(spot.get("required_members") or 1),
+                "stamped_count": int(spot.get("stamped_count") or 0),
                 "done_by": done_by,
             }
         )
-    member_details = [
-        {
-            "nickname": member["nickname"],
-            "completed_spots": member["completed_spots"],
-            "total_spots": detail["total_spots"],
-        }
-        for member in detail.get("members", [])
-    ]
+    user_ids = [member["user_id"] for member in detail.get("members", [])]
+    quiz_counts = quiz_repo.counts_for_users(user_ids)
+    member_details = []
+    for member in detail.get("members", []):
+        quiz_stat = quiz_counts.get(member["user_id"], {})
+        member_details.append(
+            {
+                "nickname": member["nickname"],
+                "completed_spots": member["completed_spots"],
+                "total_spots": detail["total_spots"],
+                "quiz_attempts": int(quiz_stat.get("attempts") or 0),
+                "quiz_correct": int(quiz_stat.get("correct") or 0),
+                "quiz_total": int(quiz_stat.get("total") or 0),
+            }
+        )
+    observations = checkin_repo.notes_for_users(user_ids, detail["spot_ids"], limit=20)
+    for item in observations:
+        item.pop("user_id", None)
+        item.pop("spot_id", None)
     status_label = "已结束" if detail["status"] != 1 else ("已截止" if detail["overdue"] else "进行中")
     facts = {
         "group_name": detail["group_name"],
@@ -110,8 +125,9 @@ def _group_facts(task: dict) -> dict:
         "progress_percent": detail["progress_percent"],
         "completed_spots": detail["completed_spots"],
         "total_spots": detail["total_spots"],
-        "pending_spots": [spot["name"] for spot in spot_details if not spot["done"]],
-        "completed_spot_names": [spot["name"] for spot in spot_details if spot["done"]],
+        "min_active_members": detail.get("min_active_members", 1),
+        "pending_spots": [spot["name"] for spot in spot_details if not spot["qualified"]],
+        "completed_spot_names": [spot["name"] for spot in spot_details if spot["qualified"]],
         "members_count": detail["members_count"],
         "active_members": detail["active_members"],
         "recent_checkin_time": detail.get("recent_checkin_time") or "暂无",
@@ -120,6 +136,11 @@ def _group_facts(task: dict) -> dict:
         ],
         "spot_details": spot_details,
         "member_details": member_details,
+        "observations": observations,
+        "observation_count": len(observations),
+        "quiz_attempts": sum(m["quiz_attempts"] for m in member_details),
+        "quiz_correct": sum(m["quiz_correct"] for m in member_details),
+        "quiz_total": sum(m["quiz_total"] for m in member_details),
     }
     return facts
 
@@ -162,7 +183,18 @@ def _personal_facts(user_id: int, quiz_raw: Any) -> dict:
         }
         for task in joined_tasks
     ]
-    quiz = _quiz_facts(quiz_raw)
+    server_quiz = quiz_repo.stats_for_user(user_id)
+    quiz = server_quiz if server_quiz.get("attempts") else _quiz_facts(quiz_raw)
+    notes = [
+        {
+            "spot_name": item.get("spot_name") or "",
+            "note": item.get("note") or "",
+            "has_photo": bool(item.get("photo")),
+            "checkin_time": item.get("checkin_time") or "",
+        }
+        for item in checkins
+        if item.get("note")
+    ]
     facts = {
         "nickname": user["nickname"],
         "stamp_count": len(stamped_spots),
@@ -183,6 +215,8 @@ def _personal_facts(user_id: int, quiz_raw: Any) -> dict:
         "completed_tasks": sum(1 for task in joined_tasks if task["progress_percent"] >= 100),
         "task_details": task_details[:12],
         "quiz": quiz,
+        "notes_count": len(notes),
+        "recent_notes": notes[:10],
     }
     return facts
 
@@ -354,7 +388,7 @@ def _public_spots(facts: dict) -> list[dict]:
     ]
 
 
-def _snapshot_payload(scope: str, report: dict, facts: dict) -> dict:
+def _snapshot_payload(scope: str, report: dict, facts: dict, extra: dict | None = None) -> dict:
     payload: dict[str, Any] = {
         "version": 1,
         "scope": scope,
@@ -366,7 +400,50 @@ def _snapshot_payload(scope: str, report: dict, facts: dict) -> dict:
         payload["spots"] = _public_spots(facts)
     else:
         payload["facts"] = facts
+    if extra:
+        payload.update(extra)
     return payload
+
+
+def _parse_expires_days(raw: Any) -> int:
+    """分享有效天数：默认 30 天；0 表示永久；非法值 400。"""
+    if raw in (None, ""):
+        return 30
+    if isinstance(raw, bool):
+        raise BizError(400, "参数错误", errors=[{"field": "expires_days", "message": "必须是 0—365 的整数"}])
+    try:
+        days = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise BizError(
+            400, "参数错误", errors=[{"field": "expires_days", "message": "必须是 0—365 的整数"}]
+        ) from exc
+    if days != 0 and not 1 <= days <= 365:
+        raise BizError(
+            400, "参数错误", errors=[{"field": "expires_days", "message": "只能在 0（永久）或 1—365 天"}]
+        )
+    return days
+
+
+def _expires_at_text(days: int) -> str | None:
+    if days == 0:
+        return None
+    return (datetime.now() + timedelta(days=days)).strftime(TIME_FORMAT)
+
+
+def _share_meta(share: dict, *, refreshed: bool | None = None) -> dict:
+    meta = {
+        "token": share["token"],
+        "url": request.host_url.rstrip("/") + "/api/share/" + share["token"],
+        "expires_at": share.get("expires_at"),
+        "revoked": bool(share.get("revoked")),
+        "expired": bool(share.get("expired")),
+        "view_count": int(share.get("view_count") or 0),
+        "last_view_time": share.get("last_view_time") or None,
+        "update_time": share.get("update_time") or "",
+    }
+    if refreshed is not None:
+        meta["refreshed"] = refreshed
+    return meta
 
 
 def _save_share(
@@ -378,33 +455,50 @@ def _save_share(
     created_by: str,
     report: dict,
     facts: dict,
+    expires_days: int = 30,
+    extra: dict | None = None,
 ) -> dict:
-    payload = _snapshot_payload(scope, report, facts)
+    payload = _snapshot_payload(scope, report, facts, extra)
+    expires_at = _expires_at_text(expires_days)
     existing = report_repo.get_by_owner(scope, owner_id)
-    if existing:
+    if existing and not existing.get("revoked"):
         report_repo.update_snapshot(
             existing["id"],
             title=title,
             group_name=group_name,
             created_by=created_by,
             payload=payload,
+            expires_at=expires_at,
         )
-        token = existing["token"]
-        refreshed = True
-    else:
+        saved = report_repo.get_by_owner(scope, owner_id)
+        return _share_meta(saved, refreshed=True)
+    if existing and existing.get("revoked"):
         token = token_hex(16)
-        report_repo.create_snapshot(
-            token=token,
-            scope=scope,
-            owner_id=owner_id,
+        report_repo.update_snapshot(
+            existing["id"],
             title=title,
             group_name=group_name,
             created_by=created_by,
             payload=payload,
+            expires_at=expires_at,
+            token=token,
+            reset_views=True,
         )
-        refreshed = False
-    url = request.host_url.rstrip("/") + "/api/share/" + token
-    return {"token": token, "url": url, "refreshed": refreshed}
+        saved = report_repo.get_by_owner(scope, owner_id)
+        return _share_meta(saved, refreshed=False)
+    token = token_hex(16)
+    report_repo.create_snapshot(
+        token=token,
+        scope=scope,
+        owner_id=owner_id,
+        title=title,
+        group_name=group_name,
+        created_by=created_by,
+        payload=payload,
+        expires_at=expires_at,
+    )
+    saved = report_repo.get_by_owner(scope, owner_id)
+    return _share_meta(saved, refreshed=False)
 
 
 @reports_bp.post("/admin/tasks/<task_id>/report")
@@ -430,6 +524,7 @@ def admin_task_share(task_id: str):
     if not task:
         raise BizError(404, "任务不存在")
     data = json_body()
+    expires_days = _parse_expires_days(data.get("expires_days"))
     admin = current_admin()
     facts = _group_facts(task)
     report = _coerce_report(data.get("report"), "group")
@@ -437,6 +532,7 @@ def admin_task_share(task_id: str):
         report = _build_report("group", facts, f"admin-report:{admin['id']}")
     report["facts"] = facts
     report["generated_at"] = _now_text()
+    evaluation = task_repo.get_evaluation(task_id_int)
     created_by = str(admin.get("name") or admin.get("username") or "")
     shared = _save_share(
         scope="group",
@@ -446,8 +542,75 @@ def admin_task_share(task_id: str):
         created_by=created_by,
         report=report,
         facts=facts,
+        expires_days=expires_days,
+        extra={"evaluation": evaluation},
     )
-    return ok({**shared, "report": report, "generated_at": report["generated_at"]})
+    return ok(
+        {
+            **shared,
+            "report": report,
+            "generated_at": report["generated_at"],
+            "evaluation": evaluation,
+        }
+    )
+
+
+@reports_bp.get("/admin/tasks/<task_id>/share")
+@admin_required
+def admin_task_share_info(task_id: str):
+    """GET /api/admin/tasks/{id}/share：当前分享链接状态（有效期/撤回/访问次数）。"""
+    task_id_int = path_id(task_id)
+    if not task_repo.get_by_id(task_id_int):
+        raise BizError(404, "任务不存在")
+    share = report_repo.get_by_owner("group", task_id_int)
+    if not share:
+        return ok({"exists": False, "view_count": 0})
+    return ok({"exists": True, **_share_meta(share)})
+
+
+@reports_bp.post("/admin/tasks/<task_id>/share/revoke")
+@admin_required
+def admin_task_share_revoke(task_id: str):
+    """POST /api/admin/tasks/{id}/share/revoke：立即撤回公开链接，旧 token 永久失效。"""
+    task_id_int = path_id(task_id)
+    if not task_repo.get_by_id(task_id_int):
+        raise BizError(404, "任务不存在")
+    share = report_repo.get_by_owner("group", task_id_int)
+    if not share:
+        raise BizError(404, "尚未生成分享链接")
+    report_repo.revoke(share["id"])
+    refreshed = report_repo.get_by_owner("group", task_id_int)
+    return ok({"exists": True, **_share_meta(refreshed)})
+
+
+@reports_bp.post("/admin/tasks/<task_id>/report/feedback")
+@admin_required
+def admin_task_report_feedback(task_id: str):
+    """POST /api/admin/tasks/{id}/report/feedback：记录教师对 AI 报告“有用/需改进”的反馈。"""
+    task_id_int = path_id(task_id)
+    if not task_repo.get_by_id(task_id_int):
+        raise BizError(404, "任务不存在")
+    data = json_body()
+    if not isinstance(data.get("helpful"), bool):
+        raise BizError(400, "参数错误", errors=[{"field": "helpful", "message": "必须是 true/false"}])
+    reason = str(data.get("reason") or "").strip()
+    if len(reason) > 300:
+        raise BizError(400, "参数错误", errors=[{"field": "reason", "message": "不能超过 300 个字符"}])
+    admin = current_admin()
+    created_by = str(admin.get("name") or admin.get("username") or "")
+    report_repo.add_feedback(
+        scope="group",
+        owner_id=task_id_int,
+        helpful=bool(data["helpful"]),
+        reason=reason,
+        created_by=created_by,
+    )
+    return ok(
+        {
+            "recorded": True,
+            "summary": report_repo.feedback_summary("group", task_id_int),
+        }
+    )
 
 
 @reports_bp.post("/reports/personal")
@@ -467,6 +630,7 @@ def personal_report_share():
     """POST /api/reports/personal/share：保存个人报告快照并生成只读公开链接。"""
     user = current_user()
     data = json_body()
+    expires_days = _parse_expires_days(data.get("expires_days"))
     facts = _personal_facts(user["id"], data.get("quiz"))
     report = _coerce_report(data.get("report"), "personal")
     if report is None:
@@ -481,8 +645,56 @@ def personal_report_share():
         created_by=user["nickname"],
         report=report,
         facts=facts,
+        expires_days=expires_days,
     )
     return ok({**shared, "report": report, "generated_at": report["generated_at"]})
+
+
+@reports_bp.get("/reports/personal/share")
+@device_required()
+def personal_report_share_info():
+    """GET /api/reports/personal/share：个人报告分享状态。"""
+    user = current_user()
+    share = report_repo.get_by_owner("personal", user["id"])
+    if not share:
+        return ok({"exists": False, "view_count": 0})
+    return ok({"exists": True, **_share_meta(share)})
+
+
+@reports_bp.post("/reports/personal/share/revoke")
+@device_required(write=True)
+def personal_report_share_revoke():
+    """POST /api/reports/personal/share/revoke：撤回个人分享链接。"""
+    user = current_user()
+    share = report_repo.get_by_owner("personal", user["id"])
+    if not share:
+        raise BizError(404, "尚未生成分享链接")
+    report_repo.revoke(share["id"])
+    refreshed = report_repo.get_by_owner("personal", user["id"])
+    return ok({"exists": True, **_share_meta(refreshed)})
+
+
+@reports_bp.post("/reports/personal/feedback")
+@device_required(write=True)
+def personal_report_feedback():
+    """POST /api/reports/personal/feedback：记录学生对个人 AI 报告的反馈。"""
+    user = current_user()
+    data = json_body()
+    if not isinstance(data.get("helpful"), bool):
+        raise BizError(400, "参数错误", errors=[{"field": "helpful", "message": "必须是 true/false"}])
+    reason = str(data.get("reason") or "").strip()
+    if len(reason) > 300:
+        raise BizError(400, "参数错误", errors=[{"field": "reason", "message": "不能超过 300 个字符"}])
+    report_repo.add_feedback(
+        scope="personal",
+        owner_id=user["id"],
+        helpful=bool(data["helpful"]),
+        reason=reason,
+        created_by=user["nickname"],
+    )
+    return ok(
+        {"recorded": True, "summary": report_repo.feedback_summary("personal", user["id"])}
+    )
 
 
 def _render_share_page(share: dict) -> str:
@@ -554,7 +766,48 @@ def _render_share_page(share: dict) -> str:
             for member in members
             if isinstance(member, dict)
         )
+        evaluation = payload.get("evaluation") if isinstance(payload.get("evaluation"), dict) else {}
+        rubric = evaluation.get("rubric") if isinstance(evaluation.get("rubric"), dict) else {}
+        rubric_names = [
+            ("participation", "参与度"),
+            ("completion", "完成度"),
+            ("inquiry", "探究深度"),
+            ("collaboration", "协作"),
+        ]
+        rubric_html = "".join(
+            f'<span class="chip"><b>{label}</b> {int(rubric.get(key) or 0)}/5</span>'
+            for key, label in rubric_names
+            if isinstance(rubric.get(key), int) or str(rubric.get(key) or "").isdigit()
+        )
+        evaluation_html = ""
+        if rubric_html or str(evaluation.get("teacher_comment") or "").strip():
+            evaluation_html = (
+                '<section class="card"><h2>教师评价量规</h2>'
+                f'<div class="chips">{rubric_html}</div>'
+                f'<p class="summary" style="margin-top:10px">{html_escape(str(evaluation.get("teacher_comment") or "老师暂未填写评语"))}</p>'
+                f'<p class="muted" style="font-size:12px">评价人：{html_escape(str(evaluation.get("updated_by") or "教师"))} · {html_escape(str(evaluation.get("update_time") or ""))}</p></section>'
+            )
+        observations = (
+            facts.get("observations") if isinstance(facts.get("observations"), list) else []
+        )
+        note_html = "".join(
+            '<div class="note"><b>{name}</b><small>{spot} · {time}</small><p>{note}</p></div>'.format(
+                name=html_escape(str(item.get("nickname") or "")),
+                spot=html_escape(str(item.get("spot_name") or "")),
+                time=html_escape(str(item.get("checkin_time") or "")[5:16]),
+                note=html_escape(str(item.get("note") or "")),
+            )
+            for item in observations[:10]
+            if isinstance(item, dict)
+        )
+        observation_html = (
+            f'<section class="card"><h2>行中观察笔记</h2>{note_html}</section>'
+            if note_html
+            else ""
+        )
         detail_html = (
+            f'{evaluation_html}'
+            f'{observation_html}'
             f'<section class="card"><h2>研学路线 · 逐站点亮</h2><div class="spots">{spot_html}</div></section>'
             f'<section class="card"><h2>成员参与</h2><div class="chips">{member_html or "<span class=chip>暂无成员</span>"}</div></section>'
         )
@@ -592,6 +845,7 @@ def _render_share_page(share: dict) -> str:
         )
     notice = str(report.get("notice") or "")
     notice_html = f'<p class="notice">{html_escape(notice)}</p>' if notice else ""
+    expires_text = html_escape(share.get("expires_at") or "长期有效（可由分享人随时撤回）")
     return f"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
@@ -617,18 +871,21 @@ ul,ol{{margin:0;padding-left:22px}} li{{margin:6px 0}}
 .chip{{display:inline-block;border:1px solid #e7d8c3;background:#fff7e9;border-radius:999px;padding:6px 11px;font-size:13px}} .chip.done{{background:#eef8ef;border-color:#b9dfbf}}
 .task{{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;border-bottom:1px dashed #eadfcd;padding:8px 0;font-size:14px}} .task:last-child{{border-bottom:0}} .task b{{color:#8a3720;font-weight:600}}
 .foot{{text-align:center;color:#8f7b6b;font-size:12px;margin-top:22px;line-height:1.8}}
+.toolbar{{text-align:right;margin-top:10px}} .print-btn{{border:1px solid #eadfcd;background:#fffdf8;color:#8a3720;border-radius:999px;padding:7px 14px;font-size:13px;cursor:pointer}}
+.note{{border-bottom:1px dashed #eadfcd;padding:8px 0}} .note:last-child{{border-bottom:0}} .note b{{color:#0b3c5d}} .note small{{display:block;color:#927f71;font-size:12px}} .note p{{margin:4px 0 0}}
 @media(max-width:520px){{.hero{{padding:22px 18px;border-radius:18px}} h1{{font-size:22px}} .card{{padding:16px 15px;border-radius:16px}} .wrap{{padding:16px 12px 32px}}}}
-@media print{{body{{background:#fff}}.card,.hero{{box-shadow:none}}}}
+@media print{{body{{background:#fff}}.card,.hero{{box-shadow:none}}.print-btn{{display:none}}.card{{break-inside:avoid}}}}
 </style></head>
 <body><main class="wrap">
 <header class="hero"><span class="tag">刺桐寻宝 · 泉州世遗研学 · {kind_label}</span>
 <h1>{title}</h1><p class="sub">{subtitle}</p>
 <div class="stats">{stats_html}</div></header>
+<div class="toolbar"><button class="print-btn" onclick="window.print()">🖨 打印 / 导出 PDF</button></div>
 <section class="card"><h2>成长寄语</h2><p class="summary">{summary}</p>{notice_html}</section>
 <section class="card"><h2>本次亮点</h2><ul>{highlights_html}</ul></section>
 <section class="card"><h2>下一步建议</h2><ol>{suggestions_html}</ol></section>
 {detail_html}
-<p class="foot">生成时间：{generated_at}<br>本页为只读分享快照，仅包含昵称、点位与学习统计，不展示设备号等隐私信息。<br>刺桐寻宝 · 泉州世遗研学</p>
+<p class="foot">生成时间：{generated_at} · 有效期至：{expires_text}<br>本页为只读分享快照，仅包含昵称、点位与学习统计，不展示设备号等隐私信息。<br>刺桐寻宝 · 泉州世遗研学</p>
 </main></body></html>"""
 
 
@@ -647,6 +904,21 @@ def public_share(token: str):
         return Response(
             "<!doctype html><html lang='zh-CN'><meta charset='utf-8'><body style='font-family:sans-serif;padding:40px;text-align:center'><h2>分享内容不存在或已失效</h2><p>请向分享人确认链接。</p></body></html>",
             status=404,
+            mimetype="text/html",
+        )
+    if share.get("revoked") or share.get("expired"):
+        message = "该分享链接已被分享人撤回。" if share.get("revoked") else "该分享链接已超过有效期。"
+        return Response(
+            "<!doctype html><html lang='zh-CN'><meta charset='utf-8'><body style='font-family:sans-serif;padding:40px;text-align:center'><h2>分享链接已失效</h2><p>"
+            + html_escape(message)
+            + "</p></body></html>",
+            status=410,
+            mimetype="text/html",
+        )
+    if report_repo.increment_view(share["id"]) == 0:
+        return Response(
+            "<!doctype html><html lang='zh-CN'><meta charset='utf-8'><body style='font-family:sans-serif;padding:40px;text-align:center'><h2>分享链接已失效</h2><p>该分享链接已被撤回或已过期。</p></body></html>",
+            status=410,
             mimetype="text/html",
         )
     response = Response(_render_share_page(share), mimetype="text/html")

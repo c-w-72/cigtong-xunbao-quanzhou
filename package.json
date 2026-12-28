@@ -13,6 +13,7 @@
     "dev:client": "npm run dev:h5 -w @haisi/starter-client",
     "build:admin": "npm run build -w @haisi/starter-admin",
     "build:client": "npm run build:h5 -w @haisi/starter-client",
-    "build": "npm run build:admin && npm run build:client"
+    "build": "npm run build:admin && npm run build:client",
+    "e2e:smoke": "node scripts/e2e_smoke.mjs"
   }
 }

@@ -15,6 +15,7 @@ import binascii
 import json
 import logging
 import re
+import time
 from uuid import UUID, uuid4
 
 from flask import Blueprint, Response, request, stream_with_context
@@ -192,6 +193,7 @@ def chat():
 
         chunks: list[str] = []
         total_chars = 0
+        started = time.perf_counter()
         try:
             for piece in ai.stream_upstream(messages):
                 # 硬上限：上游即使失控，也只保留前 MAX_ANSWER_CHARS 个字符
@@ -214,6 +216,7 @@ def chat():
                 provider=provider,
                 model=model,
             )
+            ai.record_metric("chat", True, started)
             yield ai.sse_frame(
                 "done",
                 {
@@ -226,6 +229,7 @@ def chat():
             )
         except GeneratorExit:
             # 学生点了「停止」：已生成的部分照样入库，便于教师复盘
+            ai.record_metric("chat", False, started, note="client disconnected")
             chat_logs.create_log(
                 user_id=user_id,
                 spot_id=spot_id,
@@ -238,6 +242,7 @@ def chat():
             )
             raise
         except Exception as exc:  # noqa: BLE001 - 上游任何异常都要转成 error 帧
+            ai.record_metric("chat", False, started, note=ai.sanitize_error(exc))
             chat_logs.create_log(
                 user_id=user_id,
                 spot_id=spot_id,

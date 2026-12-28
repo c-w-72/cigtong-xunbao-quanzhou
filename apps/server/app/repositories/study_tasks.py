@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from ..db import execute, fetch_all, fetch_one, fetch_value, insert
@@ -40,6 +41,7 @@ def _task_row(row: dict) -> dict:
         "title": row["title"],
         "group_name": row["group_name"],
         "spot_ids": _parse_ids(row.get("spot_ids")),
+        "min_active_members": int(row.get("min_active_members") or 1),
         "join_code": row["join_code"],
         "deadline": fmt_time(row.get("deadline")),
         "status": int(row["status"]),
@@ -54,7 +56,8 @@ def _task_row(row: dict) -> dict:
 
 
 TASK_SELECT = (
-    "SELECT t.id, t.title, t.group_name, t.spot_ids, t.join_code, t.deadline, t.status, "
+    "SELECT t.id, t.title, t.group_name, t.spot_ids, t.min_active_members, t.join_code, "
+    "       t.deadline, t.status, "
     "       t.created_by, t.create_time, t.update_time, "
     "       (t.deadline IS NOT NULL AND t.deadline < NOW()) AS overdue "
     "FROM study_task t "
@@ -69,12 +72,22 @@ def create(
     join_code: str,
     deadline: str | None,
     created_by: str,
+    min_active_members: int = 1,
 ) -> int:
     """新建小组任务，返回自增 id；spot_ids 按传入顺序存逗号字符串。"""
     return insert(
-        "INSERT INTO study_task (title, group_name, spot_ids, join_code, deadline, status, created_by) "
-        "VALUES (%s,%s,%s,%s,%s,1,%s)",
-        (title, group_name, ",".join(str(i) for i in spot_ids), join_code, deadline, created_by),
+        "INSERT INTO study_task "
+        "(title, group_name, spot_ids, min_active_members, join_code, deadline, status, created_by) "
+        "VALUES (%s,%s,%s,%s,%s,%s,1,%s)",
+        (
+            title,
+            group_name,
+            ",".join(str(i) for i in spot_ids),
+            max(1, min(9, int(min_active_members))),
+            join_code,
+            deadline,
+            created_by,
+        ),
     )
 
 
@@ -90,12 +103,20 @@ def update_fields(
     group_name: str,
     spot_ids: list[int],
     deadline: str | None,
+    min_active_members: int = 1,
 ) -> int:
     """编辑任务标题/小组/路线/截止时间（v1.6，含延期）；邀请码、成员关系和状态保持不变。"""
     return execute(
-        "UPDATE study_task SET title = %s, group_name = %s, spot_ids = %s, deadline = %s "
-        "WHERE id = %s",
-        (title, group_name, ",".join(str(i) for i in spot_ids), deadline, task_id),
+        "UPDATE study_task SET title = %s, group_name = %s, spot_ids = %s, deadline = %s, "
+        "min_active_members = %s WHERE id = %s",
+        (
+            title,
+            group_name,
+            ",".join(str(i) for i in spot_ids),
+            deadline,
+            max(1, min(9, int(min_active_members))),
+            task_id,
+        ),
     )
 
 
@@ -141,7 +162,8 @@ def list_admin(
 def list_for_user(user_id: int) -> list[dict]:
     """学生已加入的任务（带 join_time），按加入时间倒序。"""
     rows = fetch_all(
-        "SELECT t.id, t.title, t.group_name, t.spot_ids, t.join_code, t.deadline, t.status, "
+        "SELECT t.id, t.title, t.group_name, t.spot_ids, t.min_active_members, t.join_code, "
+        "       t.deadline, t.status, "
         "       t.created_by, t.create_time, t.update_time, m.join_time, "
         "       (t.deadline IS NOT NULL AND t.deadline < NOW()) AS overdue "
         "FROM study_task_member m JOIN study_task t ON t.id = m.task_id "
@@ -243,3 +265,66 @@ def set_status(task_id: int, status: int) -> int:
 def delete_task(task_id: int) -> int:
     """删除任务；成员行由外键 ON DELETE CASCADE 一并清理。"""
     return execute("DELETE FROM study_task WHERE id = %s", (task_id,))
+
+
+def get_evaluation(task_id: int) -> dict:
+    """教师量规与评语；没有保存过时返回空模板（不写库）。"""
+    row = fetch_one(
+        "SELECT task_id, teacher_comment, rubric_json, updated_by, update_time "
+        "FROM study_task_evaluation WHERE task_id = %s",
+        (task_id,),
+    )
+    empty_rubric = {"participation": 0, "completion": 0, "inquiry": 0, "collaboration": 0}
+    if not row:
+        return {
+            "task_id": task_id,
+            "teacher_comment": "",
+            "rubric": empty_rubric,
+            "updated_by": "",
+            "update_time": "",
+        }
+    try:
+        raw_rubric = json.loads(row["rubric_json"] or "{}")
+    except (TypeError, ValueError):
+        raw_rubric = {}
+    rubric = {
+        key: max(0, min(5, int(raw_rubric.get(key) or 0)))
+        if not isinstance(raw_rubric.get(key), bool)
+        else 0
+        for key in empty_rubric
+    }
+    return {
+        "task_id": int(row["task_id"]),
+        "teacher_comment": row["teacher_comment"] or "",
+        "rubric": rubric,
+        "updated_by": row["updated_by"] or "",
+        "update_time": fmt_time(row["update_time"]),
+    }
+
+
+def save_evaluation(
+    task_id: int, *, teacher_comment: str, rubric: dict, updated_by: str
+) -> dict:
+    execute(
+        "INSERT INTO study_task_evaluation (task_id, teacher_comment, rubric_json, updated_by) "
+        "VALUES (%s,%s,%s,%s) "
+        "ON DUPLICATE KEY UPDATE teacher_comment = VALUES(teacher_comment), "
+        "rubric_json = VALUES(rubric_json), updated_by = VALUES(updated_by)",
+        (task_id, teacher_comment[:1000], json.dumps(rubric, ensure_ascii=False), updated_by[:50]),
+    )
+    return get_evaluation(task_id)
+
+
+def list_roster(task_id: int) -> list[str]:
+    rows = fetch_all(
+        "SELECT name FROM study_task_roster WHERE task_id = %s ORDER BY id ASC", (task_id,)
+    )
+    return [row["name"] for row in rows]
+
+
+def replace_roster(task_id: int, names: list[str]) -> list[str]:
+    """整表替换应到名单（去重保序）；存在重名时 MySQL 唯一键会拒绝重复。"""
+    execute("DELETE FROM study_task_roster WHERE task_id = %s", (task_id,))
+    for name in names:
+        execute("INSERT INTO study_task_roster (task_id, name) VALUES (%s, %s)", (task_id, name))
+    return list_roster(task_id)
