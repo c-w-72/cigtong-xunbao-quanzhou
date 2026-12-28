@@ -15,6 +15,8 @@
         <p>发布路线任务 → 邀请码加入 → 实时学情；支持编辑/延期/复制、模板保存、排行榜与卡点分析、提醒清单和 AI 研学报告。</p>
       </div>
       <div class="head-actions">
+        <el-button @click="openWeeklyReport">📋 班级周报</el-button>
+        <el-button @click="openAuditLogs">🧾 审计日志</el-button>
         <el-button @click="openObservability">📈 AI / 小测观测</el-button>
         <el-button @click="openBatchCards">🖨 批量邀请卡</el-button>
         <el-button type="primary" @click="openCreate">＋ 新建小组任务</el-button>
@@ -87,6 +89,9 @@
 
     <div class="card">
       <div class="toolbar">
+        <el-select v-model="query.term" placeholder="全部学期" clearable style="width: 140px" @change="reload(1)">
+          <el-option v-for="term in analytics.terms" :key="term" :label="term" :value="term" />
+        </el-select>
         <el-select v-model="query.status" placeholder="全部状态" clearable style="width: 140px" @change="reload(1)">
           <el-option label="进行中" :value="1" />
           <el-option label="已结束" :value="0" />
@@ -101,6 +106,7 @@
         />
         <el-button :loading="loading" @click="reload(1)">查询</el-button>
         <el-button text :disabled="loading" @click="refreshAll">刷新学情</el-button>
+        <el-button text type="warning" @click="archiveCurrentTerm">按学期归档</el-button>
       </div>
 
       <el-table v-loading="loading" :data="rows" border stripe empty-text="还没有小组任务，点右上角「新建小组任务」开始">
@@ -185,6 +191,12 @@
         <el-form-item label="小组名称" required>
           <el-input v-model="form.group_name" maxlength="50" placeholder="例如：第 1 组 / 海丝探桥小队" />
         </el-form-item>
+        <el-form-item label="班级 / 学期">
+          <div class="tpl-row">
+            <el-input v-model="form.class_name" maxlength="50" placeholder="班级，如 高一(2)班（可选）" />
+            <el-input v-model="form.term" maxlength="32" placeholder="学期，如 2026秋（可选）" />
+          </div>
+        </el-form-item>
         <el-form-item label="路线模板">
           <el-radio-group v-model="form.template" @change="applyTemplate">
             <el-radio-button v-for="item in presetList" :key="item.key" :value="item.key">{{ item.label }}</el-radio-button>
@@ -250,6 +262,7 @@
           <el-tag :type="detail.status !== 1 ? 'info' : detail.overdue ? 'warning' : 'success'">{{ statusText(detail) }}</el-tag>
           <el-button size="small" :loading="detailLoading" @click="refreshDetail">刷新</el-button>
           <el-button size="small" type="primary" plain @click="openEdit(detail)">编辑 / 延期</el-button>
+          <el-button size="small" @click="downloadGrades(detail)">⬇ 导出成绩表</el-button>
         </div>
         <el-progress :percentage="detail.progress_percent" :stroke-width="14" :color="progressColor(detail)" />
         <div class="detail-sub">
@@ -435,6 +448,17 @@
         </div>
       </div>
     </el-dialog>
+
+    <el-dialog v-model="auditVisible" title="🧾 管理员操作审计日志（最近 30 条）" width="860px">
+      <div v-if="auditLoading" class="panel-empty">正在加载审计日志…</div>
+      <el-table v-else :data="auditLogs" size="small" border empty-text="暂无管理员写操作记录">
+        <el-table-column prop="create_time" label="时间" width="155" />
+        <el-table-column prop="admin_name" label="管理员" width="105" />
+        <el-table-column prop="action" label="方法" width="75" />
+        <el-table-column prop="path" label="操作路径" min-width="280" />
+        <el-table-column prop="status_code" label="状态" width="65" />
+      </el-table>
+    </el-dialog>
   </section>
 </template>
 
@@ -444,17 +468,21 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   createTask,
   deleteTask,
+  archiveTerm,
   fetchSpots,
   fetchTask,
   fetchAiMetrics,
+  fetchAuditLogs,
   fetchTaskAnalytics,
   fetchTaskShare,
   fetchTaskTemplates,
   fetchTasks,
+  fetchWeeklyReport,
   fetchQuizAnalytics,
   deleteTaskTemplate,
   createTaskTemplate,
   feedbackTaskReport,
+  exportTaskGrades,
   generateTaskReport,
   patchTaskStatus,
   revokeTaskShare,
@@ -464,6 +492,7 @@ import {
   updateTask
 } from '../../api'
 import qrcode from 'qrcode-generator'
+import { downloadResponse } from '../../utils/request'
 
 // 与客户端 config/routes.js 的主题路线同名（管理端不能直接 import 学生端源码）
 let reloadSeq = 0
@@ -476,7 +505,7 @@ const presetList = [
 const rows = ref([])
 const total = ref(0)
 const loading = ref(false)
-const query = reactive({ page: 1, page_size: 10, status: '', keyword: '' })
+const query = reactive({ page: 1, page_size: 10, status: '', keyword: '', term: '' })
 const spotOptions = ref([])
 const busyId = ref('')
 
@@ -485,13 +514,13 @@ const creating = ref(false)
 const editingId = ref(null)
 const templatePick = ref('')
 const savedTemplates = ref([])
-const form = reactive({ title: '', group_name: '', template: 'bridge', spot_ids: [], deadline: '', min_active_members: 1 })
+const form = reactive({ title: '', group_name: '', class_name: '', term: '', template: 'bridge', spot_ids: [], deadline: '', min_active_members: 1 })
 
 const detailVisible = ref(false)
 const detail = ref(null)
 const detailLoading = ref(false)
 
-const analytics = reactive({ overview: null, leaderboard: [], spot_stats: [] })
+const analytics = reactive({ overview: null, leaderboard: [], spot_stats: [], terms: [] })
 const boardTab = ref('progress')
 const analyticsBoards = reactive({ participation: [], growth: [] })
 const taskReport = ref(null)
@@ -517,6 +546,9 @@ const obsLoading = ref(false)
 const obsData = reactive({ ai: null, quiz: null })
 const batchVisible = ref(false)
 const batchTasks = ref([])
+const auditVisible = ref(false)
+const auditLoading = ref(false)
+const auditLogs = ref([])
 
 const overviewView = computed(() => {
   if (analytics.overview) return analytics.overview
@@ -616,7 +648,8 @@ async function reload(page = query.page) {
       page: query.page,
       page_size: query.page_size,
       status: query.status === '' ? undefined : query.status,
-      keyword: query.keyword || undefined
+      keyword: query.keyword || undefined,
+      term: query.term || undefined
     })
     if (seq !== reloadSeq) return
     rows.value = data.list || []
@@ -636,6 +669,7 @@ async function loadAnalytics() {
     analyticsBoards.participation = data.participation_board || []
     analyticsBoards.growth = data.growth_board || []
     analytics.spot_stats = data.spot_stats || []
+    analytics.terms = data.terms || []
   } catch {
     // 错误提示由 request 拦截器统一展示；保留上一次图表
   }
@@ -656,6 +690,8 @@ function applyTemplate() {
 function resetForm() {
   form.title = ''
   form.group_name = ''
+  form.class_name = ''
+  form.term = ''
   form.template = 'bridge'
   form.deadline = defaultDeadline()
   form.min_active_members = 1
@@ -699,6 +735,8 @@ async function openEdit(row) {
   templatePick.value = ''
   form.title = source.title || ''
   form.group_name = source.group_name || ''
+  form.class_name = source.class_name || ''
+  form.term = source.term || ''
   form.spot_ids = [...(source.spot_ids || [])]
   form.template = detectTemplate(form.spot_ids)
   form.deadline = source.deadline || ''
@@ -714,6 +752,8 @@ async function openCopy(row) {
   templatePick.value = ''
   form.title = `${source.title || '小组任务'}（副本）`.slice(0, 100)
   form.group_name = source.group_name || ''
+  form.class_name = source.class_name || ''
+  form.term = source.term || ''
   form.spot_ids = [...(source.spot_ids || [])]
   form.template = detectTemplate(form.spot_ids)
   form.deadline = defaultDeadline()
@@ -825,7 +865,9 @@ async function submitCreate() {
       group_name: groupName,
       spot_ids: [...form.spot_ids],
       deadline: form.deadline || null,
-      min_active_members: Number(form.min_active_members) || 1
+      min_active_members: Number(form.min_active_members) || 1,
+      class_name: form.class_name.trim(),
+      term: form.term.trim()
     }
     if (editingId.value) {
       const updated = await updateTask(editingId.value, payload)
@@ -1176,6 +1218,86 @@ async function openObservability() {
     // 请求错误由拦截器提示
   } finally {
     obsLoading.value = false
+  }
+}
+
+async function openAuditLogs() {
+  auditVisible.value = true
+  auditLoading.value = true
+  try {
+    const data = await fetchAuditLogs({ page: 1, page_size: 30 })
+    auditLogs.value = data.list || []
+  } catch {
+    auditLogs.value = []
+  } finally {
+    auditLoading.value = false
+  }
+}
+
+async function archiveCurrentTerm() {
+  let term = ''
+  try {
+    const result = await ElMessageBox.prompt('输入要归档的学期（该学期所有进行中任务会标记为已结束，数据保留）', '按学期归档', {
+      inputValue: analytics.terms?.[0] || '',
+      inputPlaceholder: '例如：2026秋',
+      inputPattern: /^.{1,32}$/,
+      inputErrorMessage: '学期名称需 1—32 个字符',
+      confirmButtonText: '归档',
+      cancelButtonText: '取消'
+    })
+    term = String(result.value || '').trim()
+  } catch {
+    return
+  }
+  if (!term) return
+  try {
+    const result = await archiveTerm(term)
+    ElMessage.success(`已归档学期「${term}」，${result.archived} 条进行中任务已结束（数据保留）`)
+    await refreshAll()
+  } catch {
+    // 请求错误由拦截器提示
+  }
+}
+
+async function downloadGrades(task) {
+  try {
+    const blob = await exportTaskGrades(task.id)
+    downloadResponse(blob, `${task.group_name}_${task.title}_成绩表.csv`)
+    ElMessage.success('成绩表已导出（CSV，可用 Excel 打开）')
+  } catch {
+    // 请求错误由拦截器提示
+  }
+}
+
+async function openWeeklyReport() {
+  try {
+    const data = await fetchWeeklyReport()
+    const groups = (data.top_groups || [])
+      .map((g, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(g.group_name)}</td><td>${escapeHtml(g.title)}</td><td>${g.progress_percent}%</td><td>${g.active_members}/${g.members_count}</td></tr>`)
+      .join('')
+    const spots = (data.quiz_by_spot || [])
+      .map((s) => `<li>${escapeHtml(s.spot_name)}：正确率 ${s.accuracy}%（${s.attempts} 次）</li>`)
+      .join('')
+    const alerts = (data.spot_alerts || []).map((name) => escapeHtml(name)).join('、') || '无'
+    const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>泉州研学班级周报</title>
+    <style>body{font-family:"Microsoft YaHei",sans-serif;color:#2b1d16;max-width:820px;margin:24px auto;line-height:1.75}h1{color:#0b3c5d;margin-bottom:4px}.sub{color:#7b8790;font-size:12px}.card{border:1px solid #e8dcc5;border-radius:14px;padding:14px 18px;margin-top:12px;background:#fffdf8}h2{font-size:16px;color:#8a3720;margin:0 0 6px}table{border-collapse:collapse;width:100%;font-size:13px}th,td{border:1px solid #e5dccb;padding:6px 8px;text-align:left}th{background:#f7efe2}li{margin:4px 0}.print{margin-top:16px;background:#0b3c5d;color:#fff;border:0;border-radius:999px;padding:8px 18px;cursor:pointer}@media print{.print{display:none}body{margin:0}}</style></head><body>
+    <h1>刺桐寻宝 · 泉州世遗研学 · 班级周报</h1><div class="sub">${escapeHtml(data.period)} · 生成时间 ${escapeHtml(data.generated_at)}</div>
+    <div class="card"><h2>本周概览</h2><p>${escapeHtml(data.summary)}</p></div>
+    <div class="card"><h2>完成榜前三</h2><table><thead><tr><th>排名</th><th>小组</th><th>任务</th><th>完成度</th><th>参与</th></tr></thead><tbody>${groups || '<tr><td colspan="5">暂无任务</td></tr>'}</tbody></table></div>
+    <div class="card"><h2>卡点提醒</h2><p>当前未达标站点：${alerts}</p><p>近 7 天新增打卡 ${data.weekly?.checkins || 0} 次，参与学生 ${data.weekly?.students || 0} 人，覆盖 ${data.weekly?.spots || 0} 个点位；优秀观察笔记 ${data.featured_notes || 0} 篇。</p></div>
+    <div class="card"><h2>小测易错点位</h2><ul>${spots || '<li>暂无云端小测记录</li>'}</ul></div>
+    <button class="print" onclick="window.print()">🖨 打印 / 保存为 PDF</button>
+    <p class="sub">本页由教师端自动生成；数据来自真实打卡、小测与教师评价，可直接复制到班级群或打印归档。</p></body></html>`
+    const win = window.open('', '_blank')
+    if (!win) {
+      ElMessage.warning('浏览器拦截了新窗口，请允许弹窗后重试')
+      return
+    }
+    win.document.open()
+    win.document.write(html)
+    win.document.close()
+  } catch {
+    // 请求错误由拦截器提示
   }
 }
 

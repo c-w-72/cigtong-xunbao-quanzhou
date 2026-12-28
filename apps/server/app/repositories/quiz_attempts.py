@@ -192,3 +192,74 @@ def admin_summary(limit: int = 12) -> dict:
             for row in students
         ],
     }
+
+
+def wrong_questions(user_id: int, limit: int = 30) -> dict:
+    """从最近小测答案中提取错题（同行同题去重，保留最近一次），并给出优先复习点位。"""
+    rows = fetch_all(
+        "SELECT id, spot_id, spot_name, kind, answers_json, create_time FROM quiz_attempt "
+        "WHERE user_id = %s ORDER BY id DESC LIMIT 80",
+        (user_id,),
+    )
+    seen: set[tuple] = set()
+    questions: list[dict] = []
+    spot_counts: dict[int, dict] = {}
+    for row in rows:
+        try:
+            answers = json.loads(row["answers_json"] or "[]")
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(answers, list):
+            continue
+        for item in answers:
+            if not isinstance(item, dict):
+                continue
+            q = str(item.get("q") or "").strip()
+            picked = item.get("picked")
+            answer = item.get("answer")
+            if not q or isinstance(picked, bool) or isinstance(answer, bool):
+                continue
+            try:
+                picked_int, answer_int = int(picked), int(answer)
+            except (TypeError, ValueError):
+                continue
+            if picked_int == answer_int or answer_int < 0:
+                continue
+            spot_id = int(row["spot_id"]) if row["spot_id"] is not None else 0
+            key = (spot_id, q)
+            if key in seen:
+                continue
+            seen.add(key)
+            options = item.get("options") if isinstance(item.get("options"), list) else []
+            entry = {
+                "spot_id": spot_id,
+                "spot_name": row["spot_name"] or "综合练习",
+                "question": q[:300],
+                "options": [str(opt)[:160] for opt in options[:6]],
+                "picked": picked_int,
+                "answer": answer_int,
+                "explain": str(item.get("explain") or "")[:300],
+                "kind": row["kind"],
+                "time": fmt_time(row["create_time"]),
+            }
+            questions.append(entry)
+            if len(questions) >= limit:
+                break
+            stat = spot_counts.setdefault(
+                int(row["spot_id"]) if row["spot_id"] is not None else 0,
+                {"spot_id": int(row["spot_id"]) if row["spot_id"] is not None else 0,
+                 "spot_name": row["spot_name"] or "综合练习", "wrong_count": 0},
+            )
+            stat["wrong_count"] += 1
+        if len(questions) >= limit:
+            break
+    spots = sorted(spot_counts.values(), key=lambda item: (-item["wrong_count"], item["spot_name"]))
+    return {
+        "count": len(questions),
+        "questions": questions,
+        "spots": spots,
+        "review_plan": [
+            f"先复习「{item['spot_name']}」：还有 {item['wrong_count']} 道错题"
+            for item in spots[:3]
+        ],
+    }

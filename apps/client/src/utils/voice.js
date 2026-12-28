@@ -58,6 +58,7 @@ export function stopSpeaking() {
 export function speakText(text, handlers = {}) {
   const content = String(text || '').trim()
   const rate = Math.min(2, Math.max(0.5, Number(handlers.rate) || 1))
+  const lang = String(handlers.lang || 'zh-CN')
   if (!content) {
     if (handlers.onError) handlers.onError('没有可朗读的内容')
     return
@@ -98,7 +99,7 @@ export function speakText(text, handlers = {}) {
     }
     try {
       const utterance = new SpeechSynthesisUtterance(content)
-      utterance.lang = 'zh-CN'
+      utterance.lang = lang
       utterance.rate = Math.min(2, 0.95 * rate)
       utterance.onend = finish
       utterance.onerror = () => failAll('浏览器朗读失败')
@@ -106,6 +107,12 @@ export function speakText(text, handlers = {}) {
     } catch (error) {
       failAll('浏览器朗读不可用')
     }
+  }
+
+  // 非中文导览（English / 闽南语试读）直接使用浏览器语音；后端讯飞 TTS 固定中文发音人
+  if (lang !== 'zh-CN') {
+    fallback('')
+    return
   }
 
   if (typeof fetch !== 'function' || typeof Audio === 'undefined' || typeof URL === 'undefined') {

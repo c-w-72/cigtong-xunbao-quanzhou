@@ -140,7 +140,9 @@ export function request(options = {}) {
         // uni.request 的 fail 不分网络断开和超时，只能从 errMsg 里判断。
         const isTimeout = String(result && result.errMsg).includes('timeout')
         const error = new RequestError(
-          isTimeout ? '请求超时，请检查网络后重试' : '网络连接失败，请检查网络',
+          isTimeout
+            ? '请求超时，请检查网络后重试；已下载的离线研学包可在首页/详情阅读'
+            : '网络不可用。请检查网络，或到「我的研学 → 离线研学包」确认已下载离线内容',
           { code: 0, statusCode: 0 }
         )
         if (showError) toast(error.message)

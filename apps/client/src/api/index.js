@@ -135,3 +135,41 @@ export function revokePersonalShare(options = {}) {
 export function feedbackPersonalReport(helpful, reason = '', options = {}) {
   return post('/reports/personal/feedback', { helpful, reason }, options)
 }
+
+// ---------- v1.8 跨设备身份 / 数据治理 / 错题 / 作品墙 ----------
+
+export function fetchBindCode(options = {}) {
+  return get('/me/bind-code', null, options)
+}
+
+export function bindExistingProfile(code, options = {}) {
+  return post('/me/bind', { code }, options)
+}
+
+export function detachProfile(options = {}) {
+  return post('/me/detach', {}, options)
+}
+
+export function clearLearningData(options = {}) {
+  return post('/me/clear-learning-data', {}, options)
+}
+
+export function fetchWrongQuestions(options = {}) {
+  return get('/review/wrong-questions', null, options)
+}
+
+export function fetchNotesWall(params = {}, options = {}) {
+  return get('/notes/wall', { page: 1, page_size: 20, ...params }, options)
+}
+
+export function likeNote(noteId) {
+  return post(`/notes/${noteId}/like`, {})
+}
+
+export function unlikeNote(noteId) {
+  return del(`/notes/${noteId}/like`)
+}
+
+export function commentNote(noteId, content, options = {}) {
+  return post(`/notes/${noteId}/comments`, { content }, options)
+}

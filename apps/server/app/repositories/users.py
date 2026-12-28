@@ -10,7 +10,9 @@
 
 from __future__ import annotations
 
+import secrets
 from typing import Any
+from uuid import uuid4
 
 from pymysql.err import IntegrityError
 
@@ -46,8 +48,18 @@ def get_or_create_by_device(device_id: str) -> dict:
 
     并发重复插入会被唯一键拦下（1062），这里捕获后直接再查一次，属于预期路径。
     """
+    mapped = fetch_one(
+        "SELECT u.id, u.device_id, u.nickname, u.avatar, u.status, u.create_time, u.last_active_time "
+        "FROM user_device d JOIN `user` u ON u.id = d.user_id WHERE d.device_id = %s",
+        (device_id,),
+    )
+    if mapped:
+        execute("UPDATE `user` SET last_active_time = NOW() WHERE id = %s", (mapped["id"],))
+        return mapped
+
     row = fetch_one(f"SELECT {USER_COLUMNS} FROM `user` WHERE device_id = %s", (device_id,))
     if row:
+        execute("INSERT IGNORE INTO user_device (device_id, user_id) VALUES (%s, %s)", (device_id, row["id"]))
         execute("UPDATE `user` SET last_active_time = NOW() WHERE id = %s", (row["id"],))
         return row
 
@@ -63,6 +75,7 @@ def get_or_create_by_device(device_id: str) -> dict:
     row = fetch_one(f"SELECT {USER_COLUMNS} FROM `user` WHERE device_id = %s", (device_id,))
     if not row:
         raise RuntimeError("设备用户创建失败")
+    execute("INSERT IGNORE INTO user_device (device_id, user_id) VALUES (%s, %s)", (device_id, row["id"]))
     return row
 
 
@@ -134,3 +147,77 @@ def list_users(
         item["checkin_count"] = int(row["checkin_count"])
         items.append(item)
     return items, total
+
+
+BIND_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def ensure_bind_code(user_id: int) -> str:
+    """确保用户有一个 8 位学习档案绑定码（用于新设备继承同一份研学档案）。"""
+    current = fetch_value("SELECT bind_code FROM `user` WHERE id = %s", (user_id,))
+    if current:
+        return str(current)
+    for _ in range(30):
+        code = "".join(secrets.choice(BIND_ALPHABET) for _ in range(8))
+        try:
+            execute(
+                "UPDATE `user` SET bind_code = %s WHERE id = %s AND bind_code IS NULL",
+                (code, user_id),
+            )
+        except IntegrityError:
+            continue
+        saved = fetch_value("SELECT bind_code FROM `user` WHERE id = %s", (user_id,))
+        if saved:
+            return str(saved)
+    raise RuntimeError("无法生成唯一的学习档案绑定码")
+
+
+def find_by_bind_code(code: str) -> dict | None:
+    row = fetch_one(
+        f"SELECT {USER_COLUMNS} FROM `user` WHERE bind_code = %s", (code.strip().upper(),)
+    )
+    return row
+
+
+def count_activity(user_id: int) -> int:
+    """用户可迁移的学习记录数（0 才允许把新设备绑定到已有档案，避免静默丢数据）。"""
+    tables = ("checkin", "favorite", "study_task_member", "chat_log", "quiz_attempt")
+    parts = " + ".join(f"(SELECT COUNT(*) FROM {table} WHERE user_id = %s)" for table in tables)
+    params = [user_id] * len(tables)
+    row = fetch_one(f"SELECT ({parts}) AS total", params) or {}
+    return int(row.get("total") or 0)
+
+
+def bind_device_to_user(current_device: str, current_user_id: int, target_user_id: int) -> None:
+    """把当前设备改绑到目标用户；若原用户是空白档案且无其他设备则清理。"""
+    execute(
+        "UPDATE user_device SET user_id = %s WHERE device_id = %s",
+        (target_user_id, current_device),
+    )
+    if current_user_id != target_user_id:
+        remaining = int(
+            fetch_value(
+                "SELECT COUNT(*) AS c FROM user_device WHERE user_id = %s", (current_user_id,), 0
+            )
+            or 0
+        )
+        if remaining == 0 and count_activity(current_user_id) == 0:
+            execute("DELETE FROM `user` WHERE id = %s", (current_user_id,))
+
+
+def detach_device_to_new_user(current_device: str, current_user_id: int) -> dict:
+    """把当前设备切换为一个全新的空档案（原档案可通过绑定码找回）。"""
+    new_device = str(uuid4())
+    new_user_id = insert(
+        "INSERT INTO `user` (device_id, nickname, avatar, status) VALUES (%s,%s,%s,%s)",
+        (new_device, "研学同学", "", 1),
+    )
+    execute(
+        "INSERT INTO user_device (device_id, user_id) VALUES (%s, %s) "
+        "ON DUPLICATE KEY UPDATE user_id = VALUES(user_id)",
+        (current_device, new_user_id),
+    )
+    row = fetch_one(f"SELECT {USER_COLUMNS} FROM `user` WHERE id = %s", (new_user_id,))
+    if not row:
+        raise RuntimeError("无法创建新档案")
+    return row

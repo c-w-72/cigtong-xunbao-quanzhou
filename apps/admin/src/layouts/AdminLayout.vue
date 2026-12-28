@@ -154,6 +154,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   ArrowDown,
   ChatDotRound,
+  EditPen,
   Expand,
   Flag,
   Fold,
@@ -189,7 +190,8 @@ const menuItems = [
   { path: '/users', title: '学生管理', icon: User },
   { path: '/checkins', title: '盖章记录', icon: Stamp },
   { path: '/ai-logs', title: 'AI 记录', icon: ChatDotRound },
-  { path: '/tasks', title: '小组任务', icon: Flag }
+  { path: '/tasks', title: '小组任务', icon: Flag },
+  { path: '/notes', title: '研学笔记', icon: EditPen }
 ]
 
 // ---------- 顶栏交互 ----------

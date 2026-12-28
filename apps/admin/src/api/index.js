@@ -266,6 +266,35 @@ export function fetchAiMetrics(days = 7) {
 export function fetchQuizAnalytics() {
   return request.get(API.adminQuizAnalytics)
 }
+
+/** 导出小组任务成绩表 CSV（Excel 可直接打开）。 */
+export function exportTaskGrades(id) {
+  return request.get(API.adminTaskExport(id), { responseType: 'blob' })
+}
+
+export function fetchAuditLogs(params = {}) {
+  return request.get(API.adminAuditLogs, { params })
+}
+
+export function fetchWeeklyReport() {
+  return request.get(API.adminWeeklyReport)
+}
+
+export function archiveTerm(term) {
+  return request.post(API.adminTasksArchive, { term })
+}
+
+export function fetchNotes(params = {}) {
+  return request.get(API.adminNotes, { params })
+}
+
+export function featureNote(id, featured) {
+  return request.post(API.adminNoteFeature(id), { featured })
+}
+
+export function commentNoteAsTeacher(id, content) {
+  return request.post(API.adminNoteComment(id), { content })
+}
 /** 结束/恢复任务（0 已结束，1 进行中）。 */
 export function patchTaskStatus(id, status) {
   return request.patch(API.adminTaskStatus(id), { status })

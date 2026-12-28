@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..db import fetch_all, fetch_value, insert
+from ..db import fetch_all, fetch_one, fetch_value, insert
 from ..utils import fmt_time
 from .users import mask_device
 
@@ -208,3 +208,17 @@ def notes_for_users(
         }
         for row in rows
     ]
+
+
+def weekly_summary() -> dict:
+    """近 7 天打卡概览：次数、参与学生数、覆盖点位数（用于自动周报）。"""
+    row = fetch_one(
+        "SELECT COUNT(*) AS checkins, COUNT(DISTINCT user_id) AS students, "
+        "       COUNT(DISTINCT spot_id) AS spots "
+        "FROM checkin WHERE checkin_time >= DATE_SUB(NOW(), INTERVAL 7 DAY)"
+    ) or {}
+    return {
+        "checkins": int(row.get("checkins") or 0),
+        "students": int(row.get("students") or 0),
+        "spots": int(row.get("spots") or 0),
+    }

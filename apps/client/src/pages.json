@@ -78,6 +78,18 @@
       "style": {
         "navigationBarTitleText": "3 分钟演示模式"
       }
+    },
+    {
+      "path": "pages/review/review",
+      "style": {
+        "navigationBarTitleText": "错题本与复习计划"
+      }
+    },
+    {
+      "path": "pages/wall/wall",
+      "style": {
+        "navigationBarTitleText": "观察笔记作品墙"
+      }
     }
   ],
   "globalStyle": {

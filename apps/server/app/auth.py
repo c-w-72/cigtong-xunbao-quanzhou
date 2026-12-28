@@ -71,7 +71,23 @@ def admin_required(fn):
         if not admin or admin["status"] != 1:
             raise BizError(401, "管理员不存在或已停用")
         g.admin = admin
-        return fn(*args, **kwargs)
+        result = fn(*args, **kwargs)
+        # v1.8 审计：所有成功的后台写操作自动记录操作者/方法/路径（不记录请求体，避免泄密）
+        if request.method in ("POST", "PUT", "PATCH", "DELETE") and request.path.startswith("/api/admin/"):
+            try:
+                from .repositories import admin_audit
+
+                status_code = int(getattr(result, "status_code", 200) or 200)
+                admin_audit.record(
+                    admin_id=int(admin["id"]),
+                    admin_name=str(admin.get("name") or admin.get("username") or ""),
+                    action=request.method,
+                    path=request.path,
+                    status_code=status_code,
+                )
+            except Exception:  # noqa: BLE001 - 审计失败不影响主流程
+                pass
+        return result
 
     return wrapper
 

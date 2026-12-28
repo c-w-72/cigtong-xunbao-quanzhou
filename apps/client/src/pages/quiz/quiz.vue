@@ -142,7 +142,13 @@ async function saveCloud(correct, total) {
         kind: kind.value,
         correct,
         total,
-        answers: questions.value.map((item) => ({ picked: item.picked, answer: item.answer }))
+        answers: questions.value.map((item) => ({
+          q: item.q,
+          options: item.options,
+          picked: item.picked,
+          answer: item.answer,
+          explain: item.explain
+        }))
       },
       { showError: false }
     )

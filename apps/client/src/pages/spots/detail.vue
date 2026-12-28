@@ -22,6 +22,18 @@
         <text class="title">{{ spot.name }}</text>
         <text class="meta">{{ spot.district }} · {{ spot.category }}</text>
         <text class="summary">{{ spot.summary }}</text>
+        <view class="lang-row">
+          <text v-for="item in GUIDE_LANGS" :key="item.key" class="lang-chip" :class="{ 'lang-chip--on': lang === item.key }" @click="changeLang(item.key)">{{ item.label }}</text>
+        </view>
+      </view>
+
+      <view v-if="lang === 'nan' && nanPhrases.length" class="nan-card">
+        <text class="nan-card__title">闽南语文化词卡 · 试读</text>
+        <text class="nan-card__hint">罗马字为通行白话字拼写提示，仅作读音参考；语音由设备浏览器尝试朗读，正式录音版待补充。</text>
+        <view v-for="(phrase, index) in nanPhrases" :key="index" class="nan-row">
+          <view class="nan-text"><text class="nan-roman">{{ phrase.roman }}</text><text class="nan-zh">{{ phrase.zh }}</text></view>
+          <text class="nan-read" @click="readNanPhrase(phrase)">🔊 试读</text>
+        </view>
       </view>
 
       <view v-if="route" class="route-pill" :style="{ borderColor: route.accent }">
@@ -105,6 +117,7 @@ import { computed, ref } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { addFavorite, fetchSpotDetail, removeFavorite } from '../../api/index.js'
 import { findRouteBySpot } from '../../config/routes.js'
+import { GUIDE_LANGS, getGuideTranslation } from '../../content/guideTranslations.js'
 import { getOfflineSpotDetail, readOfflinePack } from '../../utils/offlinePack.js'
 import { speakText, stopSpeaking } from '../../utils/voice.js'
 
@@ -117,6 +130,11 @@ const state = ref('loading')
 const errorText = ref('')
 const offlineMode = ref(false)
 const offlineSavedAt = ref('')
+const baseSpot = ref(null)
+const baseGuides = ref([])
+const lang = ref('zh')
+const nanPhrases = ref([])
+const speechLang = computed(() => (lang.value === 'en' ? 'en-US' : 'zh-CN'))
 const speakingKey = ref('')
 const continuous = ref(false)
 const rate = ref(1)
@@ -127,6 +145,53 @@ const currentGuideIndex = computed(() =>
   guides.value.findIndex((guide) => `guide-${guide.id}` === speakingKey.value)
 )
 const currentGuideNo = computed(() => currentGuideIndex.value + 1)
+
+function applyLanguage() {
+  if (!baseSpot.value) return
+  const tr = getGuideTranslation(baseSpot.value.name)
+  if (lang.value === 'en') {
+    if (tr && tr.en) {
+      spot.value = { ...baseSpot.value, name: tr.en.name, summary: tr.en.summary, description: tr.en.description }
+      guides.value = tr.en.guides.map((guide, index) => ({
+        ...guide,
+        id: `en-${baseSpot.value.id}-${index}`,
+        source: 'English guide',
+        title: guide.title,
+        content: guide.content
+      }))
+      nanPhrases.value = []
+      uni.setNavigationBarTitle({ title: tr.en.name })
+      return
+    }
+    uni.showToast({ title: '该点位英文导览即将上线，已切回中文', icon: 'none' })
+    lang.value = 'zh'
+  }
+  spot.value = baseSpot.value
+  guides.value = baseGuides.value
+  nanPhrases.value = lang.value === 'nan' && tr && tr.nan ? tr.nan : []
+  if (lang.value === 'nan' && !nanPhrases.value.length) {
+    uni.showToast({ title: '该点位闽南语词卡即将上线，已切回中文', icon: 'none' })
+    lang.value = 'zh'
+  }
+  uni.setNavigationBarTitle({ title: baseSpot.value.name })
+}
+
+function changeLang(next) {
+  if (next === lang.value) return
+  stopReading()
+  lang.value = next
+  applyLanguage()
+}
+
+function readNanPhrase(phrase) {
+  stopReading()
+  speakingKey.value = ''
+  speakText(phrase.zh, {
+    lang: 'nan-TW',
+    onEnd: () => {},
+    onError: () => uni.showToast({ title: '当前设备没有闽南语语音，可跟读罗马字；正式录音版待补充', icon: 'none' })
+  })
+}
 
 function stopReading() {
   readToken += 1
@@ -144,6 +209,7 @@ function playGuideAt(index) {
   speakingKey.value = key
   speakText(guide.content, {
     rate: rate.value,
+    lang: speechLang.value,
     onEnd: () => {
       if (token !== readToken || speakingKey.value !== key) return
       if (continuous.value && index + 1 < guides.value.length) {
@@ -189,25 +255,25 @@ async function load() {
   try {
     // 失败交给页内错误态展示，避免与错误卡片重复 toast
     const data = await fetchSpotDetail(spotId.value, { showError: false })
-    spot.value = data
-    guides.value = data.guides || []
+    baseSpot.value = data
+    baseGuides.value = data.guides || []
     favorite.value = Boolean(data.is_favorite)
     // 路线按名称匹配：主键是自增值，换机器重新导入后 id 会变
     route.value = findRouteBySpot(data.name) || null
     offlineMode.value = false
     state.value = 'ok'
-    uni.setNavigationBarTitle({ title: data.name })
+    applyLanguage()
   } catch (error) {
     const cached = getOfflineSpotDetail(spotId.value)
     if (cached) {
-      spot.value = cached
-      guides.value = cached.guides || []
+      baseSpot.value = cached
+      baseGuides.value = cached.guides || []
       favorite.value = Boolean(cached.is_favorite)
       route.value = findRouteBySpot(cached.name) || null
       offlineMode.value = true
       offlineSavedAt.value = readOfflinePack()?.savedAt || '之前'
       state.value = 'ok'
-      uni.setNavigationBarTitle({ title: cached.name })
+      applyLanguage()
       return
     }
     state.value = 'error'
@@ -675,4 +741,15 @@ onHide(() => {
   font-size: 11.5px;
   line-height: 1.6;
 }
+.lang-row { display: flex; gap: 6px; margin-top: 9px; }
+.lang-chip { padding: 4px 11px; border-radius: 999px; background: #f4efe4; color: #6b5b47; font-size: 11.5px; font-weight: 700; }
+.lang-chip--on { background: #0b3c5d; color: #f7f3ea; }
+.nan-card { margin-top: 10px; padding: 13px; border-radius: 14px; background: #fff7e6; border: 1px solid #ead6ae; }
+.nan-card__title { display: block; color: #8a5a2a; font-size: 13.5px; font-weight: 700; }
+.nan-card__hint { display: block; margin-top: 4px; color: #917752; font-size: 10.5px; line-height: 1.6; }
+.nan-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding-top: 7px; border-top: 1px dashed #e6d4b4; }
+.nan-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.nan-roman { color: #5d452a; font-size: 12px; font-style: italic; word-break: break-word; }
+.nan-zh { color: #79664e; font-size: 11.5px; }
+.nan-read { flex-shrink: 0; padding: 5px 9px; border-radius: 999px; background: #fff; border: 1px solid #dcc29b; color: #8a5a2a; font-size: 11px; font-weight: 700; }
 </style>

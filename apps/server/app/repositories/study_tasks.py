@@ -40,6 +40,8 @@ def _task_row(row: dict) -> dict:
         "id": int(row["id"]),
         "title": row["title"],
         "group_name": row["group_name"],
+        "class_name": row.get("class_name") or "",
+        "term": row.get("term") or "",
         "spot_ids": _parse_ids(row.get("spot_ids")),
         "min_active_members": int(row.get("min_active_members") or 1),
         "join_code": row["join_code"],
@@ -56,8 +58,8 @@ def _task_row(row: dict) -> dict:
 
 
 TASK_SELECT = (
-    "SELECT t.id, t.title, t.group_name, t.spot_ids, t.min_active_members, t.join_code, "
-    "       t.deadline, t.status, "
+    "SELECT t.id, t.title, t.group_name, t.class_name, t.term, t.spot_ids, "
+    "       t.min_active_members, t.join_code, t.deadline, t.status, "
     "       t.created_by, t.create_time, t.update_time, "
     "       (t.deadline IS NOT NULL AND t.deadline < NOW()) AS overdue "
     "FROM study_task t "
@@ -73,15 +75,19 @@ def create(
     deadline: str | None,
     created_by: str,
     min_active_members: int = 1,
+    class_name: str = "",
+    term: str = "",
 ) -> int:
     """新建小组任务，返回自增 id；spot_ids 按传入顺序存逗号字符串。"""
     return insert(
         "INSERT INTO study_task "
-        "(title, group_name, spot_ids, min_active_members, join_code, deadline, status, created_by) "
-        "VALUES (%s,%s,%s,%s,%s,%s,1,%s)",
+        "(title, group_name, class_name, term, spot_ids, min_active_members, join_code, deadline, status, created_by) "
+        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,1,%s)",
         (
             title,
             group_name,
+            class_name[:50],
+            term[:32],
             ",".join(str(i) for i in spot_ids),
             max(1, min(9, int(min_active_members))),
             join_code,
@@ -104,14 +110,18 @@ def update_fields(
     spot_ids: list[int],
     deadline: str | None,
     min_active_members: int = 1,
+    class_name: str = "",
+    term: str = "",
 ) -> int:
     """编辑任务标题/小组/路线/截止时间（v1.6，含延期）；邀请码、成员关系和状态保持不变。"""
     return execute(
-        "UPDATE study_task SET title = %s, group_name = %s, spot_ids = %s, deadline = %s, "
-        "min_active_members = %s WHERE id = %s",
+        "UPDATE study_task SET title = %s, group_name = %s, class_name = %s, term = %s, "
+        "spot_ids = %s, deadline = %s, min_active_members = %s WHERE id = %s",
         (
             title,
             group_name,
+            class_name[:50],
+            term[:32],
             ",".join(str(i) for i in spot_ids),
             deadline,
             max(1, min(9, int(min_active_members))),
@@ -133,7 +143,7 @@ def get_by_code(code: str) -> dict | None:
 
 
 def list_admin(
-    page: int, page_size: int, *, status: int | None = None, keyword: str = ""
+    page: int, page_size: int, *, status: int | None = None, keyword: str = "", term: str = ""
 ) -> tuple[list[dict], int]:
     """管理端任务分页，按创建时间倒序；status/keyword 可选筛选。"""
     where = ["1 = 1"]
@@ -143,8 +153,14 @@ def list_admin(
         params.append(status)
     if keyword:
         like = f"%{keyword}%"
-        where.append("(t.title LIKE %s OR t.group_name LIKE %s OR t.join_code LIKE %s)")
-        params.extend([like, like, like])
+        where.append(
+            "(t.title LIKE %s OR t.group_name LIKE %s OR t.join_code LIKE %s "
+            "OR t.class_name LIKE %s OR t.term LIKE %s)"
+        )
+        params.extend([like, like, like, like, like])
+    if term:
+        where.append("t.term = %s")
+        params.append(term)
     clause = " AND ".join(where)
     total = int(
         fetch_value(f"SELECT COUNT(*) AS c FROM study_task t WHERE {clause}", params, 0) or 0
@@ -162,8 +178,8 @@ def list_admin(
 def list_for_user(user_id: int) -> list[dict]:
     """学生已加入的任务（带 join_time），按加入时间倒序。"""
     rows = fetch_all(
-        "SELECT t.id, t.title, t.group_name, t.spot_ids, t.min_active_members, t.join_code, "
-        "       t.deadline, t.status, "
+        "SELECT t.id, t.title, t.group_name, t.class_name, t.term, t.spot_ids, "
+        "       t.min_active_members, t.join_code, t.deadline, t.status, "
         "       t.created_by, t.create_time, t.update_time, m.join_time, "
         "       (t.deadline IS NOT NULL AND t.deadline < NOW()) AS overdue "
         "FROM study_task_member m JOIN study_task t ON t.id = m.task_id "
@@ -265,6 +281,13 @@ def set_status(task_id: int, status: int) -> int:
 def delete_task(task_id: int) -> int:
     """删除任务；成员行由外键 ON DELETE CASCADE 一并清理。"""
     return execute("DELETE FROM study_task WHERE id = %s", (task_id,))
+
+
+def archive_term(term: str) -> int:
+    """按学期归档：把该 term 下所有 status=1 的任务结束（status=0），保留数据。"""
+    return execute(
+        "UPDATE study_task SET status = 0 WHERE term = %s AND status = 1", (term,)
+    )
 
 
 def get_evaluation(task_id: int) -> dict:

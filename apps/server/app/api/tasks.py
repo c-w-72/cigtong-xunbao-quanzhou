@@ -11,14 +11,20 @@
 
 from __future__ import annotations
 
+import csv
+import io
 from datetime import datetime, timedelta
 from secrets import choice
+from urllib.parse import quote
 
-from flask import Blueprint, request
+from flask import Blueprint, Response, request
 from pymysql.err import IntegrityError
 
 from ..auth import admin_required, current_admin, current_user, device_required
 from ..errors import BizError
+from ..repositories import checkins as checkin_repo
+from ..repositories import notes as note_repo
+from ..repositories import quiz_attempts as quiz_repo
 from ..repositories import spots as spot_repo
 from ..repositories import study_tasks as task_repo
 from ..repositories import task_templates as template_repo
@@ -249,11 +255,12 @@ def admin_list_tasks():
             raise _field_error("status", "只能是 0 或 1")
         status = int(status_raw)
     keyword = (request.args.get("keyword") or "").strip()
-    tasks, total = task_repo.list_admin(page, page_size, status=status, keyword=keyword)
+    term = (request.args.get("term") or "").strip()
+    tasks, total = task_repo.list_admin(page, page_size, status=status, keyword=keyword, term=term)
     return ok(page_data(_compose(tasks), page, page_size, total))
 
 
-def _validate_task_payload(data: dict) -> tuple[str, str, list[int], str | None, int]:
+def _validate_task_payload(data: dict) -> tuple[str, str, list[int], str | None, int, str, str]:
     """创建与编辑共用的参数校验；错误字段一次收齐为 BizError(400, errors=…)。"""
     title = str(data.get("title") or "").strip()
     group_name = str(data.get("group_name") or "").strip()
@@ -292,7 +299,13 @@ def _validate_task_payload(data: dict) -> tuple[str, str, list[int], str | None,
     if errors:
         raise BizError(400, "参数错误", errors=errors)
     assert spot_ids is not None
-    return title, group_name, spot_ids, deadline, min_active_members
+    class_name = str(data.get("class_name") or "").strip()
+    term = str(data.get("term") or "").strip()
+    if len(class_name) > 50:
+        raise _field_error("class_name", "不能超过 50 个字符")
+    if len(term) > 32:
+        raise _field_error("term", "不能超过 32 个字符")
+    return title, group_name, spot_ids, deadline, min_active_members, class_name, term
 
 
 def _admin_task_detail_payload(task_id: int) -> dict:
@@ -314,7 +327,7 @@ def _admin_task_detail_payload(task_id: int) -> dict:
 @admin_required
 def admin_create_task():
     """POST /api/admin/tasks：发布小组研学任务，返回任务详情（含邀请码）。"""
-    title, group_name, spot_ids, deadline, min_active_members = _validate_task_payload(json_body())
+    title, group_name, spot_ids, deadline, min_active_members, class_name, term = _validate_task_payload(json_body())
     admin = current_admin()
     created_by = str(admin.get("name") or admin.get("username") or "")
     # _new_join_code 先探测未占用，但探测与 INSERT 之间仍可能有并发撞码；
@@ -331,6 +344,8 @@ def admin_create_task():
                 deadline=deadline,
                 created_by=created_by,
                 min_active_members=min_active_members,
+                class_name=class_name,
+                term=term,
             )
             break
         except IntegrityError:
@@ -347,7 +362,7 @@ def admin_update_task(task_id: str):
     task_id_int = path_id(task_id)
     if not task_repo.get_by_id(task_id_int):
         raise BizError(404, "任务不存在")
-    title, group_name, spot_ids, deadline, min_active_members = _validate_task_payload(json_body())
+    title, group_name, spot_ids, deadline, min_active_members, class_name, term = _validate_task_payload(json_body())
     task_repo.update_fields(
         task_id_int,
         title=title,
@@ -355,6 +370,8 @@ def admin_update_task(task_id: str):
         spot_ids=spot_ids,
         deadline=deadline,
         min_active_members=min_active_members,
+        class_name=class_name,
+        term=term,
     )
     return ok(_admin_task_detail_payload(task_id_int))
 
@@ -608,6 +625,154 @@ def admin_task_analytics():
             "participation_board": participation_board,
             "growth_board": growth_board,
             "spot_stats": spot_stats,
+            "terms": sorted({item.get("term") for item in items if item.get("term")}),
+        }
+    )
+
+
+@study_tasks_bp.post("/admin/tasks/archive")
+@admin_required
+def admin_archive_term():
+    """POST /api/admin/tasks/archive：按学期归档（结束该学期所有进行中的任务，不删数据）。"""
+    data = json_body()
+    term = str(data.get("term") or "").strip()
+    if not term:
+        raise _field_error("term", "请填写要归档的学期名称")
+    affected = task_repo.archive_term(term)
+    return ok({"term": term, "archived": affected})
+
+
+@study_tasks_bp.get("/admin/tasks/<task_id>/export")
+@admin_required
+def admin_export_task_grades(task_id: str):
+    """GET /api/admin/tasks/{id}/export：导出小组成绩表 CSV（Excel 可直接打开）。"""
+    task_id_int = path_id(task_id)
+    detail = _admin_task_detail_payload(task_id_int)
+    user_ids = [member["user_id"] for member in detail.get("members", [])]
+    quiz_counts = quiz_repo.counts_for_users(user_ids)
+    spot_names = {spot["id"]: spot["name"] for spot in detail["spots"]}
+    evaluation = detail.get("evaluation") or {}
+    rubric = evaluation.get("rubric") or {}
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(
+        [
+            "小组",
+            "任务标题",
+            "学期",
+            "班级",
+            "成员昵称",
+            "加入时间",
+            "已完成达标站点数",
+            "总站点数",
+            "已完成达标站点",
+            "未达标站点",
+            "最近打卡时间",
+            "小测轮数",
+            "小测答对题数",
+            "小测总题数",
+            "小测正确率(%)",
+            "教师评语",
+            "参与度量规",
+            "完成度量规",
+            "探究深度量规",
+            "协作量规",
+        ]
+    )
+    for member in detail.get("members", []):
+        done = [spot_names.get(sid, str(sid)) for sid in member.get("done_spot_ids", [])]
+        undone = [spot_names.get(sid, str(sid)) for sid in member.get("undone_spot_ids", [])]
+        q = quiz_counts.get(member["user_id"], {})
+        q_total = int(q.get("total") or 0)
+        accuracy = round(int(q.get("correct") or 0) / q_total * 100) if q_total else 0
+        writer.writerow(
+            [
+                detail["group_name"],
+                detail["title"],
+                detail.get("term") or "",
+                detail.get("class_name") or "",
+                member["nickname"],
+                member.get("join_time") or "",
+                member.get("completed_spots", 0),
+                detail["total_spots"],
+                "、".join(done),
+                "、".join(undone),
+                member.get("last_checkin_time") or "",
+                int(q.get("attempts") or 0),
+                int(q.get("correct") or 0),
+                q_total,
+                accuracy,
+                evaluation.get("teacher_comment") or "",
+                rubric.get("participation", 0),
+                rubric.get("completion", 0),
+                rubric.get("inquiry", 0),
+                rubric.get("collaboration", 0),
+            ]
+        )
+    csv_text = "\ufeff" + output.getvalue()
+    filename = quote(f"{detail['group_name']}_{detail['title']}_成绩表.csv")
+    return Response(
+        csv_text,
+        mimetype="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
+    )
+
+
+@study_tasks_bp.get("/admin/weekly-report")
+@admin_required
+def admin_weekly_report():
+    """GET /api/admin/weekly-report：近 7 天班级周报数据（打卡/小测/排行榜/卡点/作品）。"""
+    tasks, _total = task_repo.list_admin(1, 100)
+    items = _compose(tasks)
+    ranked = sorted(
+        items,
+        key=lambda item: (
+            -item["progress_percent"],
+            -item["active_members"],
+            -item["members_count"],
+            item["id"],
+        ),
+    )
+    weekly = checkin_repo.weekly_summary()
+    quiz = quiz_repo.admin_summary(5)
+    spots: list[dict] = []
+    for item in items:
+        for spot in item["spots"]:
+            spots.append(
+                {
+                    "name": spot["name"],
+                    "done": bool(spot.get("qualified", spot.get("done"))),
+                    "task": item["group_name"],
+                }
+            )
+    card_count = sum(1 for spot in spots if not spot["done"])
+    summary = (
+        f"近 7 天新增打卡 {weekly['checkins']} 次，参与学生 {weekly['students']} 人，"
+        f"覆盖 {weekly['spots']} 个点位；云端小测累计 {quiz['overview']['attempts']} 轮，"
+        f"平均正确率 {quiz['overview']['accuracy']}%；"
+        f"当前仍有 {card_count} 个小组站点未达标，"
+        f"优秀观察笔记 {note_repo.featured_count()} 篇。"
+    )
+    return ok(
+        {
+            "generated_at": datetime.now().strftime(TIME_FORMAT),
+            "period": "近 7 天",
+            "weekly": weekly,
+            "quiz": quiz["overview"],
+            "featured_notes": note_repo.featured_count(),
+            "top_groups": [
+                {
+                    "group_name": item["group_name"],
+                    "title": item["title"],
+                    "progress_percent": item["progress_percent"],
+                    "active_members": item["active_members"],
+                    "members_count": item["members_count"],
+                }
+                for item in ranked[:3]
+            ],
+            "spot_alerts": [spot["name"] for spot in spots if not spot["done"]][:6],
+            "quiz_by_spot": quiz["by_spot"][:5],
+            "summary": summary,
         }
     )
 

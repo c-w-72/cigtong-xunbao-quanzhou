@@ -38,6 +38,28 @@ function showPwaUpdateBanner(worker) {
 
 function setupPwa() {
   if (typeof window === 'undefined') return
+  // 微信内置浏览器兼容提示：定位/录音/安装 PWA 可能受限，提供在系统浏览器打开的指引
+  if (
+    typeof navigator !== 'undefined' &&
+    /MicroMessenger/i.test(navigator.userAgent || '') &&
+    typeof document !== 'undefined' &&
+    !document.getElementById('haisi-wechat-notice')
+  ) {
+    const notice = document.createElement('div')
+    notice.id = 'haisi-wechat-notice'
+    notice.style.cssText =
+      'position:fixed;left:8px;right:8px;top:8px;z-index:99998;padding:9px 12px;border-radius:12px;background:#fff7e6;border:1px solid #ecd4a6;color:#7a4d12;font:12px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.12)'
+    notice.textContent =
+      '微信内打开可能限制定位、录音或安装到桌面。需要完整体验时，点右上角「…」选择「在浏览器打开」。'
+    const close = document.createElement('button')
+    close.textContent = '知道了'
+    close.style.cssText = 'margin-left:8px;border:0;border-radius:999px;padding:3px 9px;background:#0b3c5d;color:#fff;font-size:11px'
+    close.onclick = () => notice.remove()
+    notice.appendChild(close)
+    const mount = () => document.body && document.body.appendChild(notice)
+    if (document.body) mount()
+    else window.addEventListener('DOMContentLoaded', mount)
+  }
   window.__haisiInstallPrompt = null
   window.addEventListener('beforeinstallprompt', (event) => {
     event.preventDefault()

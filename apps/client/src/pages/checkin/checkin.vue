@@ -141,6 +141,10 @@ function locate() {
     },
     fail() {
       uni.showToast({ title: '定位失败，请手动填写或模拟坐标', icon: 'none' })
+      result.value = {
+        ok: false,
+        text: '定位权限未开启或被拒绝：可在浏览器地址栏/站点设置中允许定位后重试；也可手动填写坐标，或点「用点位坐标模拟」完成现场演示。'
+      }
     },
     complete() {
       locating.value = false
@@ -165,8 +169,12 @@ function choosePhoto() {
       const path = res.tempFilePaths?.[0] || res.tempFiles?.[0]?.path
       if (path) uploadPhoto(path)
     },
-    fail() {
-      uni.showToast({ title: '未选择照片', icon: 'none' })
+    fail(error) {
+      const message = String(error?.errMsg || '')
+      if (/auth|denied|permission/i.test(message)) {
+        photoError.value = '相机/相册权限被拒绝：请在浏览器站点设置中允许相机权限，或直接跳过照片继续打卡'
+      }
+      uni.showToast({ title: '未选择照片，可跳过照片继续打卡', icon: 'none' })
     }
   })
 }

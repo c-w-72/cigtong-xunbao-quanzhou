@@ -67,6 +67,12 @@ const routes = [
         name: 'tasks',
         component: () => import('../views/tasks/TasksView.vue'),
         meta: { title: '小组任务', requiresAuth: true }
+      },
+      {
+        path: 'notes',
+        name: 'notes',
+        component: () => import('../views/notes/NotesView.vue'),
+        meta: { title: '研学笔记', requiresAuth: true }
       }
     ]
   },

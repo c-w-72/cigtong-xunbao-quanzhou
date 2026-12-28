@@ -7,6 +7,7 @@
 
 from .admin_ai_logs import admin_ai_logs_bp
 from .admin_ai_metrics import admin_ai_metrics_bp
+from .admin_audit import admin_audit_bp
 from .admin_auth import admin_auth_bp
 from .admin_checkins import admin_checkins_bp
 from .admin_dashboard import admin_dashboard_bp
@@ -18,6 +19,7 @@ from .checkins import checkins_bp
 from .favorites import favorites_bp
 from .learning import learning_bp
 from .me import me_bp
+from .notes import notes_bp
 from .public import public_bp
 from .reports import reports_bp
 from .spots import spots_bp
@@ -44,4 +46,6 @@ BLUEPRINTS = [
     reports_bp,
     learning_bp,
     admin_ai_metrics_bp,
+    admin_audit_bp,
+    notes_bp,
 ]

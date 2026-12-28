@@ -90,3 +90,10 @@ def my_quiz_attempts():
 def admin_quiz_analytics():
     """GET /api/admin/quiz-analytics：教师端小测总览/分点位正确率/学生榜。"""
     return ok(quiz_repo.admin_summary(12))
+
+
+@learning_bp.get("/review/wrong-questions")
+@device_required()
+def wrong_question_book():
+    """GET /api/review/wrong-questions：我的错题本 + 个性化复习计划。"""
+    return ok(quiz_repo.wrong_questions(current_user()["id"]))

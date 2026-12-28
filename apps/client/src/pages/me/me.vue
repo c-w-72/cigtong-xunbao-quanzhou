@@ -57,7 +57,32 @@
           <text class="link-card__title">3 分钟演示模式</text>
           <text class="link-card__sub">教师 / 学生角色切换 · 五步闭环</text>
         </view>
+        <view class="link-card" @click="go('/pages/review/review')">
+          <text class="link-card__icon">📕</text>
+          <text class="link-card__title">错题本与复习计划</text>
+          <text class="link-card__sub">云端错题 · 优先复习点位 · AI 再练</text>
+        </view>
+        <view class="link-card" @click="go('/pages/wall/wall')">
+          <text class="link-card__icon">🖼</text>
+          <text class="link-card__title">观察笔记作品墙</text>
+          <text class="link-card__sub">同学互评 · 教师点评 · 优秀作品</text>
+        </view>
       </view>
+    </view>
+
+    <view class="section">
+      <text class="section__title">跨设备同步 · 学习档案绑定码</text>
+      <text class="section__sub">换手机/换浏览器时，在新设备的这里输入绑定码即可继续同一份档案。当前设备已有学习记录时不能直接绑定，避免静默丢失数据。</text>
+      <view class="sync-code-row">
+        <text class="sync-code">{{ bindCode || '正在生成…' }}</text>
+        <view class="sync-btn" @click="copyBindCode">复制绑定码</view>
+      </view>
+      <view class="sync-bind-row">
+        <input v-model="bindInput" class="sync-input" maxlength="8" placeholder="输入另一台设备的 8 位绑定码" />
+        <view class="sync-btn sync-btn--primary" @click="bindProfile">{{ syncing ? '绑定中…' : '绑定到本设备' }}</view>
+      </view>
+      <text class="sync-note">{{ bindMessage }}</text>
+      <view class="sync-detach" @click="detachCurrent">更换账号 / 在本设备新建空白档案</view>
     </view>
 
     <view class="section">
@@ -80,13 +105,29 @@
         <text class="mini-link" @click="go('/pages/index/index')">🏠 返回首页</text>
       </view>
     </view>
+
+    <view class="section danger-zone">
+      <text class="section__title">数据与隐私</text>
+      <text class="section__sub">可清除当前档案的打卡、收藏、小测、AI 对话、任务加入关系与个人分享记录；教师端已保存的任务与审计日志不受影响。清除后不可恢复。</text>
+      <view class="danger-btn" @click="clearData">🧹 清除我的学习数据</view>
+    </view>
   </view>
 </template>
 
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { fetchMe, fetchMyCheckins, fetchMyQuizAttempts, fetchMyTasks, updateMe } from '../../api/index.js'
+import {
+  bindExistingProfile,
+  clearLearningData,
+  detachProfile,
+  fetchBindCode,
+  fetchMe,
+  fetchMyCheckins,
+  fetchMyQuizAttempts,
+  fetchMyTasks,
+  updateMe
+} from '../../api/index.js'
 import { readQuizStats } from '../../utils/quizStats.js'
 import { offlineSummary } from '../../utils/offlinePack.js'
 
@@ -99,6 +140,10 @@ const quiz = reactive({ stats: null, recent: [] })
 const offline = ref(offlineSummary())
 const editing = ref(false)
 const nicknameDraft = ref('')
+const bindCode = ref('')
+const bindInput = ref('')
+const bindMessage = ref('')
+const syncing = ref(false)
 const stampCount = computed(() => checkinCount.value)
 const quizText = computed(() => {
   const s = quiz.stats
@@ -137,6 +182,12 @@ async function load() {
     quiz.stats = null
     quiz.recent = []
   }
+  try {
+    const code = await fetchBindCode({ showError: false })
+    bindCode.value = code.code
+  } catch {
+    bindCode.value = ''
+  }
 }
 
 async function saveNickname() {
@@ -157,6 +208,77 @@ async function saveNickname() {
 
 function go(url) {
   uni.navigateTo({ url })
+}
+
+function copyBindCode() {
+  if (!bindCode.value) return
+  if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(bindCode.value).then(
+      () => uni.showToast({ title: '绑定码已复制', icon: 'none' }),
+      () => uni.showToast({ title: `绑定码：${bindCode.value}`, icon: 'none' })
+    )
+  } else {
+    uni.showToast({ title: `绑定码：${bindCode.value}`, icon: 'none' })
+  }
+}
+
+async function bindProfile() {
+  const code = bindInput.value.trim().toUpperCase()
+  if (code.length !== 8) {
+    bindMessage.value = '请输入 8 位绑定码'
+    return
+  }
+  if (syncing.value) return
+  syncing.value = true
+  try {
+    const data = await bindExistingProfile(code, { showError: false })
+    bindMessage.value = `已绑定到「${data.nickname}」的研学档案，正在刷新…`
+    bindInput.value = ''
+    await load()
+  } catch (error) {
+    bindMessage.value = error?.message || '绑定失败，请检查绑定码'
+  } finally {
+    syncing.value = false
+  }
+}
+
+function detachCurrent() {
+  uni.showModal({
+    title: '更换账号 / 新建空白档案',
+    content: '本设备将切换到一份新的空白档案；原档案仍可用绑定码在其他设备找回。确定继续？',
+    confirmText: '继续',
+    success: async (res) => {
+      if (!res.confirm) return
+      try {
+        await detachProfile({ showError: false })
+        bindMessage.value = '已在本设备新建空白档案；原档案可凭绑定码找回'
+        await load()
+      } catch (error) {
+        bindMessage.value = error?.message || '切换失败，请稍后重试'
+      }
+    }
+  })
+}
+
+function clearData() {
+  uni.showModal({
+    title: '清除我的学习数据',
+    content: '将删除当前档案的打卡、收藏、小测、AI 对话、小组任务关系与个人分享记录，且不可恢复。确定继续？',
+    confirmText: '清除',
+    confirmColor: '#b45309',
+    success: async (res) => {
+      if (!res.confirm) return
+      try {
+        const result = await clearLearningData({ showError: false })
+        const total = Object.values(result.deleted || {}).reduce((sum, value) => sum + Number(value || 0), 0)
+        uni.showToast({ title: `已清除 ${total} 条学习记录`, icon: 'none' })
+        bindMessage.value = '已清除本档案学习记录'
+        await load()
+      } catch (error) {
+        uni.showToast({ title: String(error?.message || '清除失败').slice(0, 40), icon: 'none' })
+      }
+    }
+  })
 }
 
 onShow(load)
@@ -194,4 +316,15 @@ onShow(load)
 .quiz-row__score { color: #1f7a6e; font-weight: 700; }
 .mini-links { display: flex; flex-wrap: wrap; gap: 8px; }
 .mini-link { padding: 7px 11px; border-radius: 999px; background: #f7f3ea; color: #0b3c5d; font-size: 12px; font-weight: 600; }
+.section__sub { display: block; margin: -4px 0 8px; color: #7b8790; font-size: 11.5px; line-height: 1.65; }
+.sync-code-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.sync-code { flex: 1; padding: 9px 12px; border-radius: 10px; background: #f7f3ea; color: #0b3c5d; font-family: Consolas, monospace; font-size: 21px; font-weight: 700; letter-spacing: .14em; text-align: center; }
+.sync-btn { flex-shrink: 0; padding: 9px 12px; border-radius: 10px; background: #f4efe4; color: #0b3c5d; font-size: 12px; font-weight: 700; }
+.sync-btn--primary { background: #0b3c5d; color: #f7f3ea; }
+.sync-bind-row { display: flex; gap: 7px; margin-top: 8px; }
+.sync-input { flex: 1; min-width: 0; height: 38px; padding: 0 10px; border-radius: 10px; border: 1px solid #e2daca; background: #fff; color: #1f2937; font-size: 13px; box-sizing: border-box; letter-spacing: .08em; }
+.sync-note { display: block; min-height: 16px; margin-top: 6px; color: #1f7a6e; font-size: 11px; line-height: 1.55; }
+.sync-detach { display: inline-block; margin-top: 6px; color: #8a5a2a; font-size: 11.5px; font-weight: 700; text-decoration: underline; }
+.danger-zone { border: 1px solid #f1d8c4; background: #fffaf6; }
+.danger-btn { display: inline-block; margin-top: 4px; padding: 8px 13px; border-radius: 10px; border: 1px solid #e9c1a4; color: #b45309; font-size: 12px; font-weight: 700; }
 </style>
