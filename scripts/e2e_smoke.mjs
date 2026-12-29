@@ -72,22 +72,19 @@ let browser = null
 let adminTarget = null
 let studentTarget = null
 try {
-  browser = spawn(
+  const spawnBrowser = (dir) => spawn(
     EDGE,
-    ['--headless=new', '--disable-gpu', '--no-first-run', `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`, 'about:blank'],
+    ['--headless=new', '--disable-gpu', '--no-first-run', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', `--remote-debugging-port=${PORT}`, `--user-data-dir=${dir}`, 'about:blank'],
     { stdio: 'ignore', windowsHide: true }
   )
-  let ready = false
-  for (let i = 0; i < 40; i += 1) {
-    try {
-      await fetchJson(`http://127.0.0.1:${PORT}/json/version`)
-      ready = true
-      break
-    } catch {
-      await sleep(250)
+  const waitCdp = async () => {
+    for (let i = 0; i < 40; i += 1) {
+      try { await fetchJson(`http://127.0.0.1:${PORT}/json/version`); return true } catch { await sleep(250) }
     }
+    return false
   }
-  assert(ready, 'Edge CDP 未能启动（可设置 EDGE_PATH）')
+  browser = spawnBrowser(profile)
+  assert(await waitCdp(), 'Edge CDP 未能启动（可设置 EDGE_PATH）')
 
   const login = await fetchJson(`${API}/admin/login`, {
     method: 'POST',
@@ -110,6 +107,12 @@ try {
   assert(adminData.buttons.some((text) => text.includes('AI / 小测观测')) && adminData.buttons.some((text) => text.includes('批量邀请卡')), '观测/邀请卡入口缺失')
   console.log('PASS 教师端任务看板（排行榜三榜 / 观测 / 批量邀请卡入口）')
 
+  // 无头 Edge 仅首个标签正常挂载（2026-12-29 探针证实）：学生阶段换独立浏览器实例
+  try { adminTarget.ws.close() } catch {}
+  browser.kill()
+  await sleep(1500)
+  browser = spawnBrowser(`${profile}-stu`)
+  assert(await waitCdp(), '学生阶段 Edge CDP 未能启动')
   studentTarget = await openTarget()
   await studentTarget.send('Emulation.setDeviceMetricsOverride', { width: 430, height: 1000, deviceScaleFactor: 1, mobile: false })
   const demoDevice = process.env.E2E_DEVICE_ID || '33333333-3333-4333-8333-333333333333'
