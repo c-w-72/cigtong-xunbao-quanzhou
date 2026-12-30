@@ -213,6 +213,8 @@
       var $ = function (id) { return document.getElementById(id) }
       var NAVY = '#0b3c5d'
       var params = new URLSearchParams(location.search)
+      // 浏览器/系统定位精度差于 500 米时不作为“我的位置”使用；例如部分电脑会返回误差数十公里的粗略位置。
+      var MAX_LOCATION_ACCURACY_M = 500
       var initialTargetId = Number(params.get('spot_id') || 0)
       var noAuto = params.get('noauto') === '1'
       var routeParam = (params.get('route') || '').trim()
@@ -303,6 +305,7 @@
       var checkinBusy = false
       var proximityNotified = {}
       var baiduPending = false
+      var coarseLocationWarned = false
 
       function showNotice(text, ms) {
         var el = $('notice')
@@ -321,6 +324,20 @@
         var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
           Math.cos(toRadians(lat1)) * Math.cos(toRadians(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2)
         return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)))
+      }
+
+      function formatAccuracy(meters) {
+        var value = Math.max(0, Number(meters) || 0)
+        if (value >= 1000) {
+          var km = value / 1000
+          return (km >= 10 ? km.toFixed(0) : km.toFixed(1)) + ' 公里'
+        }
+        return Math.round(value) + ' 米'
+      }
+
+      function accuracyIsUsable(accuracy) {
+        var value = Number(accuracy)
+        return isFinite(value) && value <= MAX_LOCATION_ACCURACY_M
       }
 
       function bearing(lat1, lng1, lat2, lng2) {
@@ -627,6 +644,8 @@
         }
         if (!userPos) {
           html += '<p class="sheet__text">点右上角「📍 我的位置」开启真实 GPS 定位，可从你当前位置出发走完整条路线；电脑可能无法定位，手机请用 HTTPS 并允许定位。</p>'
+        } else if (userPos.accuracy > 100) {
+          html += '<p class="sheet__text">当前定位精度约 ±' + formatAccuracy(userPos.accuracy) + '，误差偏大，距离仅供参考。</p>'
         }
         stops.forEach(function (spot, index) {
           var done = !!checkinSpotIds[String(spot.id)]
@@ -834,11 +853,15 @@
           infoMain = '直线约 ' + formatDistance(straight)
           infoSub = '步行约 ' + walkMinutes(straight * 1.25) + ' 分钟（估算）· 路线服务暂不可用，已画直线'
         }
+        var accuracyTip = userPos.accuracy > 100
+          ? '<div class="route-note">当前定位精度约 ±' + formatAccuracy(userPos.accuracy) + '，误差偏大；如位置不符请在手机开启定位并允许权限后重试。</div>'
+          : ''
         $('sheetBody').innerHTML =
           sheetTitleHtml('目的地', target.name, [target.district, target.category].filter(Boolean).join(' · ')) +
           '<div class="route-info"><span class="route-info__main">' + escapeHtml(infoMain) + '</span>' +
           '<span class="route-info__sub">' + escapeHtml(infoSub) + '</span></div>' +
           '<div class="route-dir">🧭 目的地在你的 <b>' + directionName(b) + '</b>方向 · 直线 ' + formatDistance(straight) + '</div>' +
+          accuracyTip +
           baiduRouteHtml(target) +
           detailActions(target) + routeBackHtml()
       }
@@ -958,12 +981,26 @@
       function onPosition(pos) {
         locating = false
         clearTimeout(locateTimer)
+        var accuracy = Number(pos.coords.accuracy)
+        if (!accuracyIsUsable(accuracy)) {
+          resetLocateButton()
+          if (userPos && userPos.source === 'gps') {
+            showNotice('本次定位精度不足（约 ±' + formatAccuracy(accuracy) + '），继续使用上一次有效位置', 4200)
+            return
+          }
+          if (!coarseLocationWarned) {
+            coarseLocationWarned = true
+            showNotice('浏览器返回的位置误差约 ±' + formatAccuracy(accuracy) + '，精度不足，未作为你的位置使用。请用手机开启定位并允许权限（HTTPS）后重试。', 6500)
+          }
+          refreshAfterLocateFailure()
+          return
+        }
+        coarseLocationWarned = false
         var btn = $('locBtn')
         btn.disabled = false
         btn.textContent = '📍 重定位'
         var lat = pos.coords.latitude
         var lng = pos.coords.longitude
-        var accuracy = pos.coords.accuracy || 0
         var wasSource = userPos ? userPos.source : ''
         userPos = { lat: lat, lng: lng, accuracy: accuracy, source: 'gps' }
         if (!userMarker) {
@@ -1063,6 +1100,12 @@
         showNotice('正在获取你的 GPS 位置，随后打开百度地图…', 6000)
         navigator.geolocation.getCurrentPosition(function (pos) {
           baiduPending = false
+          var accuracy = Number(pos.coords.accuracy)
+          if (!accuracyIsUsable(accuracy)) {
+            showNotice('当前定位误差约 ±' + formatAccuracy(accuracy) + '，精度不足，未打开百度地图。请用手机开启定位并允许权限后重试。', 6200)
+            refreshSheetAfterBaidu()
+            return
+          }
           var origin = { lat: pos.coords.latitude, lng: pos.coords.longitude }
           onPosition(pos)
           launchBaiduRoute(origin, destination)
@@ -1124,6 +1167,7 @@
         }
         if (locating) return
         locating = true
+        coarseLocationWarned = false
         var btn = $('locBtn')
         btn.disabled = true
         btn.textContent = 'GPS 定位中…'
