@@ -63,8 +63,6 @@
       0% { transform: scale(0.55); opacity: 0.95; }
       100% { transform: scale(1.55); opacity: 0; }
     }
-    .me-dot--ip { background: #f59e0b; }
-    .me-dot--ip::after { border-color: rgba(245, 158, 11, 0.62); }
 
     .topbar {
       position: fixed; z-index: 1100; left: 10px; right: 10px;
@@ -276,7 +274,6 @@
       var spots = []
       var target = null
       var userPos = null
-      var ipLocating = false
       var userMarker = null
       var accuracyCircle = null
       var targetMarker = null
@@ -383,12 +380,6 @@
       var meIcon = L.divIcon({
         className: 'me-icon',
         html: '<div class="me-dot"></div>',
-        iconSize: [20, 20],
-        iconAnchor: [10, 10]
-      })
-      var meIconIp = L.divIcon({
-        className: 'me-icon',
-        html: '<div class="me-dot me-dot--ip"></div>',
         iconSize: [20, 20],
         iconAnchor: [10, 10]
       })
@@ -635,9 +626,7 @@
           html += '<div class="rt-hint">提示：跨区多站的实际道路可能绕行，估算时长较长时可分段乘车；直线合计约 ' + formatDistance(straightTotal) + '。</div>'
         }
         if (!userPos) {
-          html += '<p class="sheet__text">点右上角「📍 我的位置」开启定位，可从你当前位置出发走完整条路线。</p>'
-        } else if (userPos.source === 'ip') {
-          html += '<p class="sheet__text">当前是网络 IP 城市级近似位置，路线仅供参考；开启精确定位后会自动刷新。</p>'
+          html += '<p class="sheet__text">点右上角「📍 我的位置」开启真实 GPS 定位，可从你当前位置出发走完整条路线；电脑可能无法定位，手机请用 HTTPS 并允许定位。</p>'
         }
         stops.forEach(function (spot, index) {
           var done = !!checkinSpotIds[String(spot.id)]
@@ -812,17 +801,11 @@
       function updateSheetIdle() {
         var html
         if (userPos) {
-          if (userPos.source === 'ip') {
-            html = sheetTitleHtml('我的位置', '网络定位到大致位置',
-              (userPos.city ? userPos.city + ' · ' : '') + 'IP 城市级近似（非 GPS）') +
-              '<p class="sheet__text">这是根据当前网络出口 IP 推断的城市级位置。点地图上的标记或下方点位名，可查看参考距离与步行路线；允许精确 GPS 定位后会自动更新。</p>'
-          } else {
-            html = sheetTitleHtml('我的位置', '已定位到你的位置', 'GPS 定位精度约 ±' + Math.round(userPos.accuracy || 0) + ' 米') +
-              '<p class="sheet__text">点地图上的标记或下方点位名，选择目的地，就能看到直线距离与步行路线。</p>'
-          }
+          html = sheetTitleHtml('我的位置', '已定位到你的位置', 'GPS 定位精度约 ±' + Math.round(userPos.accuracy || 0) + ' 米') +
+            '<p class="sheet__text">点地图上的标记或下方点位名，选择目的地，就能看到直线距离与步行路线。</p>'
         } else {
           html = sheetTitleHtml('开始探索', '想去哪个研学点？', '') +
-            '<p class="sheet__text">点右上角「📍 我的位置」获取你的位置；再点地图上的标记或下方点位，查看「我的位置 → 目的地」的距离与步行路线。</p>'
+            '<p class="sheet__text">点右上角「📍 我的位置」获取真实 GPS 位置；再点地图上的标记或下方点位，查看距离与步行路线。电脑可能无法定位，手机请用 HTTPS 并允许定位。</p>'
         }
         $('sheetBody').innerHTML = html
       }
@@ -851,15 +834,11 @@
           infoMain = '直线约 ' + formatDistance(straight)
           infoSub = '步行约 ' + walkMinutes(straight * 1.25) + ' 分钟（估算）· 路线服务暂不可用，已画直线'
         }
-        var posTip = userPos.source === 'ip'
-          ? '<div class="route-note">当前为网络 IP 城市级近似位置（非 GPS），距离与时间仅供参考；允许精确定位后会自动刷新。</div>'
-          : ''
         $('sheetBody').innerHTML =
           sheetTitleHtml('目的地', target.name, [target.district, target.category].filter(Boolean).join(' · ')) +
           '<div class="route-info"><span class="route-info__main">' + escapeHtml(infoMain) + '</span>' +
           '<span class="route-info__sub">' + escapeHtml(infoSub) + '</span></div>' +
           '<div class="route-dir">🧭 目的地在你的 <b>' + directionName(b) + '</b>方向 · 直线 ' + formatDistance(straight) + '</div>' +
-          posTip +
           baiduRouteHtml(target) +
           detailActions(target) + routeBackHtml()
       }
@@ -1005,9 +984,7 @@
           if (wasSource !== 'gps') {
             planMultiRoute()
             renderRouteSheet()
-            showNotice(wasSource === 'ip'
-              ? 'GPS 定位成功，已从网络定位切换到精确定位（约 ±' + Math.round(accuracy) + ' 米）'
-              : '已定位到你的位置（精度约 ±' + Math.round(accuracy) + ' 米）', 3400)
+            showNotice('已定位到你的位置（GPS 精度约 ±' + Math.round(accuracy) + ' 米）', 3400)
           } else {
             renderRouteSheet()
             if (!lastMultiPlanPos || haversine(lastMultiPlanPos.lat, lastMultiPlanPos.lng, lat, lng) > 40) planMultiRoute()
@@ -1023,9 +1000,7 @@
             map.setView([lat, lng], 14)
             updateSheetIdle()
           }
-          showNotice(wasSource === 'ip'
-            ? 'GPS 定位成功，已从网络定位切换到精确定位（约 ±' + Math.round(accuracy) + ' 米）'
-            : '已定位到你的位置（精度约 ±' + Math.round(accuracy) + ' 米）', 3400)
+          showNotice('已定位到你的位置（GPS 精度约 ±' + Math.round(accuracy) + ' 米）', 3400)
         } else if (target) {
           if (routeLine && lastRouteKind === 'straight' && routeLine.setLatLngs) {
             routeLine.setLatLngs([[lat, lng], [Number(target.lat), Number(target.lng)]])
@@ -1103,85 +1078,27 @@
         }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 })
       }
 
-      function applyIpPosition(lat, lng, city, region) {
-        userPos = { lat: lat, lng: lng, accuracy: 3000, source: 'ip', city: city || '', region: region || '' }
-        if (!userMarker) {
-          accuracyCircle = L.circle([lat, lng], {
-            radius: 3000, color: '#f59e0b', weight: 1, opacity: 0.45,
-            fillColor: '#f59e0b', fillOpacity: 0.06, interactive: false
-          }).addTo(map)
-          userMarker = L.marker([lat, lng], {
-            icon: meIconIp, zIndexOffset: 900, interactive: false
-          }).addTo(map)
-        } else {
-          userMarker.setLatLng([lat, lng])
-          userMarker.setIcon(meIconIp)
-          accuracyCircle.setLatLng([lat, lng]).setRadius(3000)
-          accuracyCircle.setStyle({ color: '#f59e0b', fillColor: '#f59e0b', fillOpacity: 0.06 })
-        }
+      function resetLocateButton() {
         locating = false
         var btn = $('locBtn')
         btn.disabled = false
-        btn.textContent = '📍 重试 GPS 定位'
-        if (routeViewActive && routePlan) {
-          planMultiRoute()
-          renderRouteSheet()
-          showNotice('已通过网络 IP 定位到' + (city || '大致位置') + '（城市级近似，非 GPS）；允许定位权限可获得精确位置', 5200)
-          notifyProximity()
-          return
-        }
-        if (target) {
-          fitBoth()
-          planRoute()
-        } else {
-          map.setView([lat, lng], 12)
-          updateSheetIdle()
-        }
-        showNotice('已通过网络 IP 定位到' + (city || '大致位置') + '（城市级近似，非 GPS）；允许定位权限可获得精确位置', 5200)
+        btn.textContent = userPos ? '📍 重定位' : '📍 重试定位'
       }
 
-      function ipLocate(reason) {
-        if (userPos && (userPos.source === 'gps' || userPos.source === 'ip')) return
-        if (ipLocating) return
-        ipLocating = true
-        showNotice((reason ? reason + '，' : '') + '正在尝试网络 IP 定位（城市级近似）…', 3000)
-        var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null
-        var timer = setTimeout(function () { if (controller) controller.abort() }, 6000)
-        fetch('https://ipwho.is/?lang=zh-CN', controller ? { signal: controller.signal } : {})
-          .then(function (response) {
-            clearTimeout(timer)
-            if (!response.ok) throw new Error('ip geo ' + response.status)
-            return response.json()
-          })
-          .then(function (body) {
-            ipLocating = false
-            if (userPos) return
-            if (!body || body.success === false || typeof body.latitude !== 'number' || typeof body.longitude !== 'number') {
-              throw new Error('ip geo invalid')
-            }
-            applyIpPosition(body.latitude, body.longitude, body.city, body.region)
-          })
-          .catch(function () {
-            clearTimeout(timer)
-            ipLocating = false
-            if (userPos) return
-            locating = false
-            var btn = $('locBtn')
-            btn.disabled = false
-            btn.textContent = '📍 重试定位'
-            showNotice((reason || '定位不可用') + '，网络定位也暂不可用。请确认允许定位权限并使用 HTTPS；电脑请在系统设置中开启定位后重试', 5600)
-            if (routeViewActive && routePlan) renderRouteSheet()
-            else if (target) updateSheetNoUser()
-            else updateSheetIdle()
-          })
+      function refreshAfterLocateFailure() {
+        if (routeViewActive && routePlan) {
+          renderRouteSheet()
+        } else if (target) {
+          if (userPos) renderSheetRoute(lastRouteKind === 'loading' ? 'loading' : (lastRouteKind === 'straight' ? 'straight' : 'route'))
+          else updateSheetNoUser()
+        } else {
+          updateSheetIdle()
+        }
       }
 
       function onPositionError(err) {
-        locating = false
         clearTimeout(locateTimer)
-        var btn = $('locBtn')
-        btn.disabled = false
-        btn.textContent = userPos && userPos.source === 'ip' ? '📍 重试 GPS 定位' : '📍 重试定位'
+        resetLocateButton()
         var reason = '定位失败'
         if (err && err.code === 1) {
           reason = '定位权限被拒绝（或浏览器禁止定位）'
@@ -1190,17 +1107,19 @@
         } else if (err && err.code === 2) {
           reason = '暂时无法获取 GPS 位置'
         }
-        if (!userPos) {
-          ipLocate(reason)
-        } else if (userPos.source === 'gps') {
+        if (userPos && userPos.source === 'gps') {
           showNotice(reason + '：继续使用已获得的位置', 3600)
+          return
         }
-        // 已通过 IP 拿到粗略位置时，GPS 重试失败不打断当前路线
+        showNotice(reason + '，未获取到真实位置。请允许浏览器定位并使用 HTTPS；电脑可能无法 GPS 定位，请改用手机打开。', 6000)
+        refreshAfterLocateFailure()
       }
 
       function locateMe() {
         if (!navigator.geolocation) {
-          ipLocate('当前浏览器不支持 GPS 定位')
+          resetLocateButton()
+          showNotice('当前浏览器不支持 GPS 定位，无法显示你的真实位置，请改用手机浏览器打开。', 5200)
+          refreshAfterLocateFailure()
           return
         }
         if (locating) return
@@ -1210,7 +1129,7 @@
         btn.textContent = 'GPS 定位中…'
         if (!window.isSecureContext && !geoWarned) {
           geoWarned = true
-          showNotice('当前不是 HTTPS：浏览器可能禁止定位；下面会尝试网络 IP 近似定位', 4200)
+          showNotice('当前不是 HTTPS：浏览器可能禁止定位；请改用 HTTPS 地址并允许定位', 4800)
         }
         try {
           if (watchId === null) {
@@ -1223,19 +1142,17 @@
             })
           }
         } catch (e) {
-          locating = false
-          btn.disabled = false
-          btn.textContent = '📍 重试定位'
-          ipLocate('浏览器禁止定位')
+          resetLocateButton()
+          showNotice('浏览器禁止定位，未获取到真实位置。请允许定位并使用 HTTPS 后重试', 5200)
+          refreshAfterLocateFailure()
           return
         }
         clearTimeout(locateTimer)
         locateTimer = setTimeout(function () {
           if (!userPos) {
-            locating = false
-            btn.disabled = false
-            btn.textContent = '📍 重试定位'
-            ipLocate('浏览器 GPS 定位超时')
+            resetLocateButton()
+            showNotice('GPS 定位超时，未获取到真实位置。请确认已允许定位并使用 HTTPS；电脑可能没有可用的定位服务。', 6000)
+            refreshAfterLocateFailure()
           }
         }, 12000)
       }
