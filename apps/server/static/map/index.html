@@ -153,6 +153,10 @@
     }
     .btn--primary { background: var(--navy); color: #ffffff; }
     .btn--ghost { background: #ffffff; color: var(--navy); border: 1px solid #d8d2c4; }
+    .btn--baidu { background: #f4d48f; color: #3f2a12; border: 1px solid #d4b05b; }
+    .btn--baidu[disabled] { opacity: 0.65; cursor: wait; }
+    .baidu-row { margin-top: 9px; }
+    .baidu-hint { margin: 5px 0 0; color: #4b5563; font-size: 11px; line-height: 1.5; }
     .chips {
       display: flex; gap: 7px; overflow-x: auto; padding: 8px 0 4px; margin-top: 8px;
       border-top: 1px dashed #e5e0d5; -webkit-overflow-scrolling: touch;
@@ -301,6 +305,7 @@
       var lastMultiPlanPos = null
       var checkinBusy = false
       var proximityNotified = {}
+      var baiduPending = false
 
       function showNotice(text, ms) {
         var el = $('notice')
@@ -440,6 +445,17 @@
           '<a class="btn btn--primary" href="/#/pages/spots/detail?id=' + spot.id + '">点位详情</a>' +
           '<a class="btn btn--ghost" href="/#/pages/checkin/checkin?id=' + spot.id + '">去盖章</a>' +
           '</div>'
+      }
+
+      function baiduRouteHtml(destination, actionTitle) {
+        // 百度地图网页/App 的 origin=我的位置 会被当成地点搜索；这里必须带上明确的 GPS 起点坐标。
+        var label = baiduPending ? '正在获取 GPS 位置，随后打开百度地图…' : '🧭 ' + escapeHtml(actionTitle || '在百度地图看路线')
+        var hint = userPos && userPos.source === 'gps'
+          ? '用当前 GPS 位置显示到「' + escapeHtml(destination.name) + '」的步行路线、距离与时间'
+          : '点击后先获取手机 GPS，再由百度地图显示到「' + escapeHtml(destination.name) + '」的步行路线、距离与时间'
+        return '<div class="baidu-row"><button class="btn btn--baidu" type="button" data-act="baidu-route"' +
+          (baiduPending ? ' disabled' : '') + '>' + label + '</button></div>' +
+          '<p class="baidu-hint">' + hint + '</p>'
       }
 
       function routeBackHtml() {
@@ -650,6 +666,7 @@
           } else if (userPos && userPos.source === 'gps' && nextDistance !== null) {
             html += '<div class="route-dir">距下一站约 ' + formatDistance(nextDistance) + '，进入 500 米内后可一键到站打卡；也可点到下一站详情查看讲解。</div>'
           }
+          html += baiduRouteHtml(next, '百度地图去下一站')
         } else {
           html += '<div class="rt-done">🎉 全线已点亮！把这份研学成果分享给老师和同学吧。</div>' +
             '<div class="actions"><a class="btn btn--primary" href="/#/pages/passport/passport">去护照生成通关证书</a>' +
@@ -813,8 +830,8 @@
       function updateSheetNoUser() {
         $('sheetBody').innerHTML =
           sheetTitleHtml('目的地', target.name, [target.district, target.category].filter(Boolean).join(' · ')) +
-          '<p class="sheet__text">已选中这个点位。点右上角「📍 我的位置」开启定位，即可显示你的位置、距离与步行路线。</p>' +
-          detailActions(target) + routeBackHtml()
+          '<p class="sheet__text">已选中这个点位。点右上角「📍 我的位置」开启定位；也可直接点下方百度地图按钮，定位后查看步行距离与路线。</p>' +
+          baiduRouteHtml(target) + detailActions(target) + routeBackHtml()
       }
 
       function renderSheetRoute(mode) {
@@ -843,6 +860,7 @@
           '<span class="route-info__sub">' + escapeHtml(infoSub) + '</span></div>' +
           '<div class="route-dir">🧭 目的地在你的 <b>' + directionName(b) + '</b>方向 · 直线 ' + formatDistance(straight) + '</div>' +
           posTip +
+          baiduRouteHtml(target) +
           detailActions(target) + routeBackHtml()
       }
 
@@ -1019,6 +1037,70 @@
           updateSheetIdle()
         }
         notifyProximity()
+      }
+
+      function buildBaiduRouteUrl(origin, destination) {
+        var params = new URLSearchParams()
+        params.set('origin', 'latlng:' + Number(origin.lat).toFixed(6) + ',' + Number(origin.lng).toFixed(6) + '|name:我的位置')
+        params.set('destination', 'latlng:' + Number(destination.lat).toFixed(6) + ',' + Number(destination.lng).toFixed(6) + '|name:' + destination.name)
+        params.set('mode', 'walking')
+        params.set('region', '泉州市')
+        params.set('output', 'html')
+        params.set('coord_type', 'wgs84')
+        params.set('src', 'webapp.citongxunbao.study')
+        return 'https://api.map.baidu.com/direction?' + params.toString()
+      }
+
+      function refreshSheetAfterBaidu() {
+        if (routeViewActive && routePlan) {
+          renderRouteSheet()
+        } else if (!target) {
+          updateSheetIdle()
+        } else if (!userPos) {
+          updateSheetNoUser()
+        } else {
+          renderSheetRoute(lastRouteKind === 'loading' ? 'loading' : (lastRouteKind === 'straight' ? 'straight' : 'route'))
+        }
+      }
+
+      function launchBaiduRoute(origin, destination) {
+        showNotice('正在打开百度地图，查看从「我的位置」到「' + destination.name + '」的步行路线…', 3600)
+        window.location.href = buildBaiduRouteUrl(origin, destination)
+      }
+
+      function openBaiduRoute() {
+        if (baiduPending) return
+        var destination = routeViewActive && routePlan ? getNextRouteStop() : target
+        if (!destination) {
+          showNotice('请先点击地图上的点位或底部点位名，选择目的地', 3600)
+          return
+        }
+        if (userPos && userPos.source === 'gps') {
+          launchBaiduRoute(userPos, destination)
+          return
+        }
+        if (!navigator.geolocation) {
+          showNotice('当前浏览器不支持 GPS 定位，无法在百度地图显示从你出发的路线，请改用手机浏览器。', 5200)
+          return
+        }
+        baiduPending = true
+        refreshSheetAfterBaidu()
+        showNotice('正在获取你的 GPS 位置，随后打开百度地图…', 6000)
+        navigator.geolocation.getCurrentPosition(function (pos) {
+          baiduPending = false
+          var origin = { lat: pos.coords.latitude, lng: pos.coords.longitude }
+          onPosition(pos)
+          launchBaiduRoute(origin, destination)
+        }, function (err) {
+          baiduPending = false
+          var reason = '未能获取你的 GPS 位置'
+          if (!window.isSecureContext) reason = '当前页面不是 HTTPS，手机浏览器限制定位'
+          else if (err && err.code === 1) reason = '定位权限被拒绝（或浏览器禁止定位）'
+          else if (err && err.code === 3) reason = 'GPS 定位超时'
+          else if (err && err.code === 2) reason = '暂时无法获取 GPS 位置'
+          showNotice(reason + '，未打开百度地图。请允许定位后再点「在百度地图看路线」。', 5400)
+          refreshSheetAfterBaidu()
+        }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 })
       }
 
       function applyIpPosition(lat, lng, city, region) {
@@ -1235,6 +1317,7 @@
         var act = el.getAttribute('data-act')
         if (act === 'route') planRoute()
         else if (act === 'checkin-next') checkinNextStop()
+        else if (act === 'baidu-route') openBaiduRoute()
         else if (act === 'back-route') enterRouteView()
         else if (act === 'all') $('allBtn').click()
       })
