@@ -27,7 +27,6 @@
       </view>
       <view class="hero__actions">
         <view class="hero__action" @click="goMe">👤 我的研学</view>
-        <view class="hero__action hero__action--gold" @click="openDemo">🎬 3 分钟演示</view>
       </view>
     </view>
 
@@ -165,10 +164,6 @@
       <view class="quick__item" @click="goAi">
         <text class="quick__icon">🤖</text>
         <text class="quick__text">问 AI 小导游</text>
-      </view>
-      <view class="quick__item" @click="openDemo">
-        <text class="quick__icon">🎬</text>
-        <text class="quick__text">演示模式</text>
       </view>
     </view>
   </view>
@@ -320,10 +315,6 @@ function goPassport() {
 
 function goMe() {
   uni.navigateTo({ url: '/pages/me/me' })
-}
-
-function openDemo() {
-  uni.navigateTo({ url: '/pages/demo/demo' })
 }
 
 function openPretrip() {
@@ -850,8 +841,7 @@ onShow(async () => {
   font-weight: 700;
 }
 .hero__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 13px; }
-.hero__action { padding: 7px 12px; border-radius: 999px; background: rgba(255,255,255,.14); color: #f7f3ea; font-size: 12px; font-weight: 700; border: 1px solid rgba(255,255,255,.25); }
-.hero__action--gold { background: #f4d48f; color: #3f2a12; border-color: #f4d48f; }
+.hero__action { padding: 8px 14px; border-radius: 999px; background: #0b3c5d; color: #ffffff; font-size: 13px; font-weight: 700; border: 1px solid #082d46; }
 .primary-grid { display: grid; grid-template-columns: 1fr; gap: 9px; margin-top: 12px; }
 .primary-card { display: flex; align-items: center; gap: 11px; padding: 13px 14px; border-radius: 15px; background: #fff; border: 1px solid #e9e2d4; box-shadow: 0 4px 12px rgba(11,60,93,.05); }
 .primary-card--task { background: linear-gradient(135deg, #0b3c5d, #1f7a6e); color: #f7f3ea; border-color: #1f7a6e; }

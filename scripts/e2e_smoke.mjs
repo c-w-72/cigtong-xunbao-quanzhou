@@ -123,12 +123,15 @@ try {
   assert(await waitFor(studentTarget.evaluate, 'Boolean(document.querySelector(".primary-card--task"))', 25000), '学生首页未渲染')
   const home = JSON.parse(
     await studentTarget.evaluate(
-      'JSON.stringify({primary:Array.from(document.querySelectorAll(".primary-card__title")).map(e=>e.innerText), hero:Array.from(document.querySelectorAll(".hero__action")).map(e=>e.innerText)})'
+      'JSON.stringify({primary:Array.from(document.querySelectorAll(".primary-card__title")).map(e=>e.innerText), hero:Array.from(document.querySelectorAll(".hero__action")).map(e=>e.innerText), quick:Array.from(document.querySelectorAll(".quick__text")).map(e=>e.innerText)})'
     )
   )
   assert(home.primary.includes('做小组任务'), '首页缺少任务主入口')
-  assert(home.hero.some((text) => text.includes('演示')), '首页缺少演示模式入口')
-  console.log('PASS 学生首页新信息架构（主入口 + 演示模式）')
+  assert(home.primary.includes('AI 规划路线'), '首页缺少 AI 路线主入口')
+  assert(home.hero.some((text) => text.includes('我的研学')), '首页缺少我的研学入口')
+  assert(home.hero.length === 1 && home.quick.length === 2, '首页快捷入口数量不符合预期')
+  assert(![...home.hero, ...home.quick].some((text) => /演示/.test(text)), '首页仍存在演示快捷入口')
+  console.log('PASS 学生首页新信息架构（主入口；演示快捷入口已移除）')
 
   await studentTarget.send('Page.navigate', { url: `${CLIENT}/#/pages/me/me` })
   assert(await waitFor(studentTarget.evaluate, 'document.querySelectorAll(".link-card").length >= 6', 25000), '我的研学分页未渲染')
